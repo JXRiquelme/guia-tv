@@ -25,10 +25,11 @@ jobs:
           cd ios && xcodegen generate
       - name: Compilar (iPad, sin firma)
         run: |
+          set -o pipefail
           cd ios
           xcodebuild -project TVOD.xcodeproj -scheme TVOD -configuration Release -sdk iphoneos \
             -destination 'generic/platform=iOS' -derivedDataPath build \
-            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" build | tail -40
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" build 2>&1 | grep -E 'error:|warning: unre|BUILD' | head -60
           test -d build/Build/Products/Release-iphoneos/TVOD.app
       - name: Empaquetar .ipa
         run: |
@@ -62,9 +63,10 @@ jobs:
           cd ios && xcodegen generate
           echo '{"list":"https://raw.githubusercontent.com/JXRiquelme/guia-tv/main/win/test/prueba.m3u"}' > Resources/account.json
           xcodegen generate
+          set -o pipefail
           xcodebuild -project TVOD.xcodeproj -scheme TVOD -configuration Debug -sdk iphonesimulator \
             -destination 'generic/platform=iOS Simulator' -derivedDataPath simbuild ARCHS=arm64 ONLY_ACTIVE_ARCH=NO \
-            CODE_SIGNING_ALLOWED=NO build | tail -30
+            CODE_SIGNING_ALLOWED=NO build 2>&1 | grep -E 'error:|BUILD' | head -60
       - name: Abrir y capturar
         run: |
           mkdir -p shots

@@ -13,7 +13,7 @@ enum GridEntry: Identifiable, Hashable {
 }
 
 enum GridMode { case category, continueAll, laterAll, search }
-enum Section: Int { case live = 0, movies = 1, series = 2 }
+enum AppSection: Int { case live = 0, movies = 1, series = 2 }
 
 /// All app state and behaviour. Lives on the main thread.
 final class AppModel: ObservableObject {
@@ -66,7 +66,7 @@ final class AppModel: ObservableObject {
     @Published var aspect = "no"
 
     // Browser
-    @Published var section = Section.live
+    @Published var section = AppSection.live
     @Published var categories: [Bool: [Category]] = [:]
     @Published var selectedCat: [Bool: String] = [:]
     @Published var entries: [GridEntry] = []
@@ -569,7 +569,7 @@ final class AppModel: ObservableObject {
     }
 
     /// The section a movie / episode was opened from.
-    var vodSection: Section = .movies
+    var vodSection: AppSection = .movies
 
     func flashVodBar() {
         withAnimation(.easeOut(duration: 0.15)) { showVodBar = true }
@@ -605,7 +605,7 @@ final class AppModel: ObservableObject {
 
     // MARK: - Browser
 
-    func go(_ s: Section) {
+    func go(_ s: AppSection) {
         if s == .live {
             if section != .live || vod != nil {
                 section = .live
