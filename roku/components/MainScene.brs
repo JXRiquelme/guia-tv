@@ -104,14 +104,11 @@ sub init()
     m.indexReady = {}
     m.indexTasks = {}
     m.prepDone = {}
+    m.prepStarted = false
     m.pendingSearch = false
-    ' an index from an earlier day still works for searching while the new one is prepared
-    fsIdx = CreateObject("roFileSystem")
-    if fsIdx.Exists("cachefs:/idx_movies.txt") then m.indexReady["movies"] = true
-    if fsIdx.Exists("cachefs:/idx_series.txt") then m.indexReady["series"] = true
+    ' the search index is checked and prepared later, in background tasks (nothing here slows the start)
     m.prepTimer = m.top.findNode("prepTimer")
     m.prepTimer.observeField("fire", "onPrepTimer")
-    m.prepTimer.control = "start"
     m.clock = CreateObject("roTimespan")
 
     if m.server <> "" and m.user <> "" and m.pass <> "" then
@@ -1255,6 +1252,9 @@ sub onVideoState()
         return
     else if state = "buffering" or state = "paused" then
         showOsd()
+    else if state = "playing" and m.liveMode and not m.prepStarted then
+        m.prepStarted = true
+        m.prepTimer.control = "start"
     else if state = "playing" and not m.liveMode and not m.audioChecked then
         m.audioChecked = true
         checkAudio()
