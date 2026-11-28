@@ -606,6 +606,27 @@ class MainActivity : Activity() {
         return true
     }
 
+    private var stuckSince = 0L
+
+    /** True after ~6 s "loading" while more than 8 s of the channel are already downloaded. */
+    private fun stuckWithData(p: ExoPlayer): Boolean {
+        val now = SystemClock.elapsedRealtime()
+        if (p.playbackState != Player.STATE_BUFFERING || p.totalBufferedDuration < 8_000) { stuckSince = 0L; return false }
+        if (stuckSince == 0L) stuckSince = now
+        if (now - stuckSince < 6_000 || now - lastDecoderSwap < 30_000) return false
+        stuckSince = 0L
+        val decoder = Diag.videoDecoder
+        val mime = p.videoFormat?.sampleMimeType
+        if (decoder.isNotEmpty() && mime != null) {
+            val others = try {
+                androidx.media3.exoplayer.mediacodec.MediaCodecUtil.getDecoderInfos(mime, false, false).count { it.name != decoder && it.name !in slowDecoders }
+            } catch (_: Exception) { 0 }
+            if (others > 0) slowDecoders.add(decoder)
+        }
+        lastDecoderSwap = now
+        return true
+    }
+
     private var playerRebuilds = 0
     private var freezeFixes = 0
 
@@ -831,6 +852,14 @@ class MainActivity : Activity() {
                 if (watchDrops(p)) {
                     Toast.makeText(this@MainActivity, "La imagen iba a saltos: probando otro decodificador de video…", Toast.LENGTH_LONG).show()
                     dropBase = -1
+                    rebuildPlayer()
+                    play(current)
+                    return
+                }
+                // "Cargando…" with plenty of data already downloaded: the decoder is not taking it
+                // (some TV chips choke on certain channels): use another video decoder
+                if (stuckWithData(p)) {
+                    Toast.makeText(this@MainActivity, "El canal no avanzaba: probando otro decodificador de video…", Toast.LENGTH_LONG).show()
                     rebuildPlayer()
                     play(current)
                     return
