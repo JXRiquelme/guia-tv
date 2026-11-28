@@ -15,6 +15,9 @@ sub fetchData()
     else if kind = "search" then
         search()
         return
+    else if kind = "index" then
+        buildIndex()
+        return
     else if kind = "logos" then
         saveLogos()
         return
@@ -308,17 +311,27 @@ end sub
 
 ' ------------------------------------------------------------------ search (whole catalog, kept as a file)
 
-sub search()
-    ' Category by category (each list is small), four at a time. The whole catalog in one file was
-    ' too big for the Roku: the search came back empty.
-    q = plain(LCase(m.top.param.Trim()))
-    root = CreateObject("roSGNode", "ContentNode")
-    cats = ParseJson(m.top.extra)
-    if q = "" or type(cats) <> "roArray" then
-        m.top.result = root
+' ------------------------------------------------------------------ search index
+' Built in the background when Películas / Series opens: every category is asked (six at a time)
+' and each title kept as one short line "name for matching<TAB>name<TAB>id<TAB>ext<TAB>poster".
+' A search then only reads that small file: seconds instead of minutes.
+
+function indexFile(mode as string) as string
+    return "tmp:/idx_" + mode + ".txt"
+end function
+
+sub buildIndex()
+    mode = m.top.mode
+    file = indexFile(mode)
+    fs = CreateObject("roFileSystem")
+    if fs.Exists(file + ".done") then
+        m.top.progress = "done"
         return
     end if
-    series = (m.top.mode = "series")
+    fs.Delete(file)
+    cats = ParseJson(m.top.extra)
+    if type(cats) <> "roArray" then return
+    series = (mode = "series")
     action = "get_vod_streams"
     if series then action = "get_series"
     esc = CreateObject("roUrlTransfer")
@@ -329,9 +342,9 @@ sub search()
     total = cats.Count()
     nextI = 0
     done = 0
-    found = 0
-    while (nextI < total or active.Count() > 0) and found < 150
-        while active.Count() < 4 and nextI < total
+    sep = Chr(9)
+    while nextI < total or active.Count() > 0
+        while active.Count() < 6 and nextI < total
             x = CreateObject("roUrlTransfer")
             x.SetMessagePort(port)
             x.SetUrl(base + esc.Escape(toStr(cats[nextI])))
@@ -342,46 +355,104 @@ sub search()
             nextI = nextI + 1
         end while
         if active.Count() = 0 then exit while
-        msg = Wait(60000, port)
+        msg = Wait(90000, port)
         if msg = invalid then exit while
         if type(msg) = "roUrlEvent" and msg.GetInt() = 1 then
             active.Delete(msg.GetSourceIdentity().ToStr())
             done = done + 1
-            m.top.progress = done.ToStr() + "/" + total.ToStr()
             if msg.GetResponseCode() = 200 then
                 arr = ParseJson(msg.GetString())
                 if type(arr) = "roArray" then
+                    lines = []
                     for each o in arr
                         if type(o) = "roAssociativeArray" then
-                            name = toStr(o.name)
-                            if Instr(1, plain(LCase(name)), q) > 0 then
-                                key = toStr(o.stream_id) + "|" + toStr(o.series_id)
-                                if not seen.DoesExist(key) then
-                                    seen[key] = true
-                                    n = root.createChild("ContentNode")
-                                    if series then
-                                        n.addFields({ kind: "series", streamId: "", ext: "", seriesId: toStr(o.series_id) })
-                                        n.hdPosterUrl = toStr(o.cover)
-                                    else
-                                        n.addFields({ kind: "movie", streamId: toStr(o.stream_id), ext: toStr(o.container_extension), seriesId: "" })
-                                        n.hdPosterUrl = toStr(o.stream_icon)
-                                    end if
-                                    n.title = name
-                                    n.shortDescriptionLine1 = name
-                                    n.sdPosterUrl = n.hdPosterUrl
-                                    found = found + 1
-                                    if found >= 150 then exit for
-                                end if
+                            if series then
+                                id = toStr(o.series_id)
+                                poster = toStr(o.cover)
+                                ext = ""
+                            else
+                                id = toStr(o.stream_id)
+                                poster = toStr(o.stream_icon)
+                                ext = toStr(o.container_extension)
+                            end if
+                            if id <> "" and not seen.DoesExist(id) then
+                                seen[id] = true
+                                name = clean(toStr(o.name))
+                                lines.push(plain(LCase(name)) + sep + name + sep + id + sep + ext + sep + clean(poster))
                             end if
                         end if
                     end for
+                    if lines.Count() > 0 then
+                        ba = CreateObject("roByteArray")
+                        ba.FromAsciiString(lines.Join(Chr(10)) + Chr(10))
+                        ba.AppendFile(file)
+                    end if
                 end if
             end if
+            m.top.progress = done.ToStr() + "/" + total.ToStr()
         end if
     end while
-    for each k in active
-        active[k].AsyncCancel()
-    end for
+    if done >= total then WriteAsciiFile(file + ".done", "ok")
+    m.top.progress = "done"
+end sub
+
+function clean(s as string) as string
+    return s.Replace(Chr(9), " ").Replace(Chr(10), " ").Replace(Chr(13), " ")
+end function
+
+sub search()
+    q = plain(LCase(m.top.param.Trim()))
+    root = CreateObject("roSGNode", "ContentNode")
+    file = indexFile(m.top.mode)
+    fs = CreateObject("roFileSystem")
+    if q = "" or not fs.Exists(file) then
+        m.top.result = root
+        return
+    end if
+    size = 0
+    st = fs.Stat(file)
+    if st <> invalid and st.size <> invalid then size = st.size
+    series = (m.top.mode = "series")
+    found = 0
+    carry = ""
+    at = 0
+    sep = Chr(9)
+    while at < size and found < 150
+        ba = CreateObject("roByteArray")
+        n = 524288
+        if at + n > size then n = size - at
+        if not ba.ReadFile(file, at, n) then exit while
+        at = at + n
+        lines = (carry + ba.ToAsciiString()).Split(Chr(10))
+        last = lines.Count() - 1
+        if at < size then
+            carry = lines[last]
+            last = last - 1
+        else
+            carry = ""
+        end if
+        for i = 0 to last
+            line = lines[i]
+            t1 = Instr(1, line, sep)
+            if t1 > 1 and Instr(1, Left(line, t1 - 1), q) > 0 then
+                f = line.Split(sep)
+                if f.Count() >= 5 then
+                    c = root.createChild("ContentNode")
+                    if series then
+                        c.addFields({ kind: "series", streamId: "", ext: "", seriesId: f[2] })
+                    else
+                        c.addFields({ kind: "movie", streamId: f[2], ext: f[3], seriesId: "" })
+                    end if
+                    c.title = f[1]
+                    c.shortDescriptionLine1 = f[1]
+                    c.hdPosterUrl = f[4]
+                    c.sdPosterUrl = f[4]
+                    found = found + 1
+                    if found >= 150 then exit for
+                end if
+            end if
+        end for
+    end while
     m.top.result = root
 end sub
 

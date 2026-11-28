@@ -101,6 +101,9 @@ sub init()
     m.focusEpisodeId = ""
     m.audioChecked = false
     m.osdHideAt = 0
+    m.indexReady = {}
+    m.indexTasks = {}
+    m.pendingSearch = false
     m.clock = CreateObject("roTimespan")
 
     if m.server <> "" and m.user <> "" and m.pass <> "" then
@@ -364,6 +367,7 @@ sub onCats(ev as object)
     end for
     m.cats.content = root
     m.gridStatus.text = ""
+    startIndex()
     ' open on "Continuar viendo" when there is something to continue, else on the first category
     start = 1
     if historyFor(m.mode).Count() = 0 then
@@ -406,32 +410,68 @@ sub runSearch()
         return
     end if
     m.grid.content = CreateObject("roSGNode", "ContentNode")
-    m.gridStatus.text = "Buscando «" + m.searchText + "»..."
     m.searchMode = m.mode
+    m.cats.setFocus(true)
+    if m.indexReady.DoesExist(m.mode) then
+        m.gridStatus.text = "Buscando «" + m.searchText + "»..."
+        scanIndex()
+    else
+        ' the index is still being prepared (it started when the section opened): search when it ends
+        m.pendingSearch = true
+        startIndex()
+        m.gridStatus.text = "Preparando el buscador (solo la primera vez)..."
+    end if
+end sub
+
+sub scanIndex()
     t = CreateObject("roSGNode", "ApiTask")
-    t.server = m.server
-    t.user = m.user
-    t.pass = m.pass
     t.kind = "search"
     t.mode = m.mode
     t.param = m.searchText
-    ids = []
-    for each id in m.catIds
-        if Left(id, 2) <> "__" and id <> "" then ids.push(id)
-    end for
-    t.extra = FormatJson(ids)
-    t.observeField("progress", "onSearchProgress")
     t.observeField("result", "onSearch")
     t.observeField("error", "onSearch")
     m.tasks["search"] = t
     t.control = "RUN"
-    m.cats.setFocus(true)
 end sub
 
-sub onSearchProgress(ev as object)
+' every title of this section into a small file in the background, so searching takes seconds
+sub startIndex()
+    mode = m.mode
+    if mode <> "movies" and mode <> "series" then return
+    if m.indexReady.DoesExist(mode) or m.indexTasks[mode] <> invalid then return
+    ids = []
+    for each id in m.catIds
+        if Left(id, 2) <> "__" and id <> "" then ids.push(id)
+    end for
+    if ids.Count() = 0 then return
+    t = CreateObject("roSGNode", "ApiTask")
+    t.server = m.server
+    t.user = m.user
+    t.pass = m.pass
+    t.kind = "index"
+    t.mode = mode
+    t.extra = FormatJson(ids)
+    t.observeField("progress", "onIndexProgress")
+    m.indexTasks[mode] = t
+    t.control = "RUN"
+end sub
+
+sub onIndexProgress(ev as object)
     t = ev.getRoSGNode()
-    if t.mode <> m.mode or m.currentCat <> "__search" then return
-    m.gridStatus.text = "Buscando «" + m.searchText + "»..." + Chr(10) + "Revisando categorías: " + t.progress
+    mode = t.mode
+    if t.progress = "done" then
+        m.indexReady[mode] = true
+        m.indexTasks[mode] = invalid
+        if m.pendingSearch = true and m.mode = mode and m.currentCat = "__search" then
+            m.pendingSearch = false
+            m.gridStatus.text = "Buscando «" + m.searchText + "»..."
+            scanIndex()
+        end if
+        return
+    end if
+    if m.pendingSearch = true and m.mode = mode and m.currentCat = "__search" then
+        m.gridStatus.text = "Preparando el buscador (solo la primera vez): " + t.progress + " categorías"
+    end if
 end sub
 
 sub onSearch(ev as object)
