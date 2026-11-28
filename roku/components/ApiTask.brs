@@ -327,38 +327,69 @@ sub search()
         m.top.result = root
         return
     end if
-    text = ReadAsciiFile(file)
-    rxName = CreateObject("roRegex", Chr(34) + "name" + Chr(34) + ":" + Chr(34) + "((?:[^" + Chr(34) + "\\]|\\.)*)" + Chr(34), "")
+    ' The whole catalog is tens of MB: read it in pieces (all at once it came back empty on the Roku),
+    ' cutting between items with a regex so spaces in the JSON don't matter.
+    rxName = CreateObject("roRegex", Chr(34) + "name" + Chr(34) + "\s*:\s*" + Chr(34) + "((?:[^" + Chr(34) + "\\]|\\.)*)" + Chr(34), "")
+    rxSplit = CreateObject("roRegex", "\}\s*,\s*\{", "")
+    size = 0
+    st = fs.Stat(file)
+    if st <> invalid and st.size <> invalid then size = st.size
+    if size < 10 then
+        fs.Delete(file)
+        m.top.error = "El catálogo llegó vacío. Intenta de nuevo."
+        return
+    end if
     found = 0
-    for each chunk in text.Split("},{")
-        mt = rxName.Match(chunk)
-        if mt.Count() > 1 then
-            if Instr(1, plain(LCase(mt[1])), q) > 0 then
-                c = chunk
-                if Left(c, 2) = "[{" then c = Mid(c, 3)
-                if Left(c, 1) = "{" then c = Mid(c, 2)
-                if Right(c, 2) = "}]" then c = Left(c, Len(c) - 2)
-                o = ParseJson("{" + c + "}")
-                if o <> invalid then
-                    n = root.createChild("ContentNode")
-                    if m.top.mode = "series" then
-                        n.addFields({ kind: "series", streamId: "", ext: "", seriesId: toStr(o.series_id) })
-                        n.hdPosterUrl = toStr(o.cover)
-                    else
-                        n.addFields({ kind: "movie", streamId: toStr(o.stream_id), ext: toStr(o.container_extension), seriesId: "" })
-                        n.hdPosterUrl = toStr(o.stream_icon)
-                    end if
-                    n.title = toStr(o.name)
-                    n.shortDescriptionLine1 = n.title
-                    n.sdPosterUrl = n.hdPosterUrl
-                    found = found + 1
-                    if found >= 150 then exit for
-                end if
-            end if
+    carry = ""
+    at = 0
+    piece = 524288
+    while at < size and found < 150
+        ba = CreateObject("roByteArray")
+        n = piece
+        if at + n > size then n = size - at
+        if not ba.ReadFile(file, at, n) then exit while
+        at = at + n
+        parts = rxSplit.Split(carry + ba.ToAsciiString())
+        last = parts.Count() - 1
+        if at < size then
+            carry = parts[last]
+            last = last - 1
+        else
+            carry = ""
         end if
-    end for
+        for i = 0 to last
+            found = found + matchItem(parts[i], q, rxName, root)
+            if found >= 150 then exit for
+        end for
+    end while
     m.top.result = root
 end sub
+
+' one catalog item (the text between "{" and "}"): added to the results when its name matches
+function matchItem(chunk as string, q as string, rxName as object, root as object) as integer
+    mt = rxName.Match(chunk)
+    if mt.Count() < 2 then return 0
+    if Instr(1, plain(LCase(mt[1])), q) = 0 then return 0
+    c = chunk.Trim()
+    if Left(c, 1) = "[" then c = Mid(c, 2).Trim()
+    if Left(c, 1) = "{" then c = Mid(c, 2)
+    if Right(c, 1) = "]" then c = Left(c, Len(c) - 1).Trim()
+    if Right(c, 1) = "}" then c = Left(c, Len(c) - 1)
+    o = ParseJson("{" + c + "}")
+    if o = invalid then return 0
+    n = root.createChild("ContentNode")
+    if m.top.mode = "series" then
+        n.addFields({ kind: "series", streamId: "", ext: "", seriesId: toStr(o.series_id) })
+        n.hdPosterUrl = toStr(o.cover)
+    else
+        n.addFields({ kind: "movie", streamId: toStr(o.stream_id), ext: toStr(o.container_extension), seriesId: "" })
+        n.hdPosterUrl = toStr(o.stream_icon)
+    end if
+    n.title = toStr(o.name)
+    n.shortDescriptionLine1 = n.title
+    n.sdPosterUrl = n.hdPosterUrl
+    return 1
+end function
 
 function download(url as string, file as string) as boolean
     xfer = CreateObject("roUrlTransfer")
@@ -369,7 +400,7 @@ function download(url as string, file as string) as boolean
     xfer.InitClientCertificates()
     xfer.EnableEncodings(true)
     if not xfer.AsyncGetToFile(file) then return false
-    msg = Wait(120000, port)
+    msg = Wait(300000, port)
     if type(msg) = "roUrlEvent" and msg.GetResponseCode() = 200 then return true
     xfer.AsyncCancel()
     CreateObject("roFileSystem").Delete(file)
