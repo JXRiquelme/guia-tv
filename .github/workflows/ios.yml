@@ -1,0 +1,88 @@
+name: Compilar TVOD para iPad
+
+on:
+  push:
+    branches: [main]
+    paths: ["ios/**", ".github/workflows/ios.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Elegir Xcode
+        run: |
+          X=$(ls -d /Applications/Xcode_26*.app /Applications/Xcode_16*.app 2>/dev/null | sort -V | tail -1)
+          if [ -n "$X" ]; then sudo xcode-select -s "$X"; fi
+          xcodebuild -version
+      - name: Proyecto
+        run: |
+          brew install xcodegen
+          cd ios && xcodegen generate
+      - name: Compilar (iPad, sin firma)
+        run: |
+          cd ios
+          xcodebuild -project TVOD.xcodeproj -scheme TVOD -configuration Release -sdk iphoneos \
+            -destination 'generic/platform=iOS' -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" build | tail -40
+          test -d build/Build/Products/Release-iphoneos/TVOD.app
+      - name: Empaquetar .ipa
+        run: |
+          cd ios
+          rm -rf Payload && mkdir Payload
+          cp -R build/Build/Products/Release-iphoneos/TVOD.app Payload/
+          zip -qry ../TVOD-iPad.ipa Payload
+          ls -la ../TVOD-iPad.ipa
+      - name: Publicar en Releases
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: lite-ios
+          name: TVOD para iPad
+          body: |
+            TVOD para iPad/iPhone (iPadOS 17 o superior). Sin firma: se instala con SideStore (o se firma con una cuenta de desarrollador).
+          files: TVOD-iPad.ipa
+          make_latest: false
+
+  # Prueba en el simulador de iPad con una lista pública de prueba: capturas de pantalla
+  smoke:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Elegir Xcode
+        run: |
+          X=$(ls -d /Applications/Xcode_26*.app /Applications/Xcode_16*.app 2>/dev/null | sort -V | tail -1)
+          if [ -n "$X" ]; then sudo xcode-select -s "$X"; fi
+      - name: Compilar para el simulador
+        run: |
+          brew install xcodegen
+          cd ios && xcodegen generate
+          echo '{"list":"https://raw.githubusercontent.com/JXRiquelme/guia-tv/main/win/test/prueba.m3u"}' > Resources/account.json
+          xcodegen generate
+          xcodebuild -project TVOD.xcodeproj -scheme TVOD -configuration Debug -sdk iphonesimulator \
+            -destination 'generic/platform=iOS Simulator' -derivedDataPath simbuild ARCHS=arm64 ONLY_ACTIVE_ARCH=NO \
+            CODE_SIGNING_ALLOWED=NO build | tail -30
+      - name: Abrir y capturar
+        run: |
+          mkdir -p shots
+          DEV=$(xcrun simctl list devices available | grep -E "iPad (Pro|Air)" | head -1 | grep -oE '[0-9A-F-]{36}')
+          echo "Simulador: $DEV"
+          xcrun simctl boot "$DEV"
+          xcrun simctl bootstatus "$DEV" -b
+          xcrun simctl install "$DEV" ios/simbuild/Build/Products/Debug-iphonesimulator/TVOD.app
+          xcrun simctl launch "$DEV" cl.jxr.tvod
+          sleep 30
+          xcrun simctl io "$DEV" screenshot shots/1-inicio.png
+          sleep 10
+          xcrun simctl io "$DEV" screenshot shots/2-despues.png
+          xcrun simctl spawn "$DEV" log show --last 2m --predicate 'process == "TVOD"' --style compact 2>/dev/null | tail -60 || true
+      - name: Subir capturas
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cd shots && zip -q ../capturas-ios.zip *.png && cd ..
+          gh release view win-pruebas -R ${{ github.repository }} > /dev/null 2>&1 || gh release create win-pruebas -R ${{ github.repository }} --prerelease --title "Pruebas" --notes "Capturas de pruebas automáticas"
+          gh release upload win-pruebas capturas-ios.zip --clobber -R ${{ github.repository }}
