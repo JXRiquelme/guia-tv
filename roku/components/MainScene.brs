@@ -406,7 +406,7 @@ sub runSearch()
         return
     end if
     m.grid.content = CreateObject("roSGNode", "ContentNode")
-    m.gridStatus.text = "Buscando «" + m.searchText + "»..." + Chr(10) + "La primera búsqueda descarga el catálogo completo y puede tardar un poco."
+    m.gridStatus.text = "Buscando «" + m.searchText + "»..."
     m.searchMode = m.mode
     t = CreateObject("roSGNode", "ApiTask")
     t.server = m.server
@@ -415,11 +415,23 @@ sub runSearch()
     t.kind = "search"
     t.mode = m.mode
     t.param = m.searchText
+    ids = []
+    for each id in m.catIds
+        if Left(id, 2) <> "__" and id <> "" then ids.push(id)
+    end for
+    t.extra = FormatJson(ids)
+    t.observeField("progress", "onSearchProgress")
     t.observeField("result", "onSearch")
     t.observeField("error", "onSearch")
     m.tasks["search"] = t
     t.control = "RUN"
     m.cats.setFocus(true)
+end sub
+
+sub onSearchProgress(ev as object)
+    t = ev.getRoSGNode()
+    if t.mode <> m.mode or m.currentCat <> "__search" then return
+    m.gridStatus.text = "Buscando «" + m.searchText + "»..." + Chr(10) + "Revisando categorías: " + t.progress
 end sub
 
 sub onSearch(ev as object)
