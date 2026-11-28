@@ -126,6 +126,19 @@ final class AppModel: ObservableObject {
             if let age = self.fileAge(self.guideFile), age > 3 * 3600 { self.refreshGuide(force: true) }
         }
         if listURL.isEmpty { openSetup(nil) } else { start() }
+        // automatic test (simulator): open one screen to take a picture of it
+        if let i = ProcessInfo.processInfo.arguments.firstIndex(of: "-show"), i + 1 < ProcessInfo.processInfo.arguments.count {
+            let what = ProcessInfo.processInfo.arguments[i + 1]
+            DispatchQueue.main.asyncAfter(deadline: .now() + 12) { [weak self] in
+                guard let self = self else { return }
+                switch what {
+                case "panel": self.showPanel = true
+                case "guide": self.showGuide = true
+                case "settings": self.showSettings = true
+                default: self.infoTimer?.invalidate(); self.showInfo = true
+                }
+            }
+        }
     }
 
     /// account.json inside the app (added only to the copy handed over): service filled in from the start.
