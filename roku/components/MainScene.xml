@@ -81,5 +81,6 @@
     <Timer id="osdTimer" duration="1" repeat="true" />
     <Timer id="guideTimer" duration="60" repeat="true" />
     <Timer id="previewTimer" duration="0.8" repeat="false" />
+    <Timer id="prepTimer" duration="15" repeat="false" />
   </children>
 </component>

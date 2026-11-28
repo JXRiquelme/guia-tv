@@ -103,7 +103,15 @@ sub init()
     m.osdHideAt = 0
     m.indexReady = {}
     m.indexTasks = {}
+    m.prepDone = {}
     m.pendingSearch = false
+    ' an index from an earlier day still works for searching while the new one is prepared
+    fsIdx = CreateObject("roFileSystem")
+    if fsIdx.Exists("cachefs:/idx_movies.txt") then m.indexReady["movies"] = true
+    if fsIdx.Exists("cachefs:/idx_series.txt") then m.indexReady["series"] = true
+    m.prepTimer = m.top.findNode("prepTimer")
+    m.prepTimer.observeField("fire", "onPrepTimer")
+    m.prepTimer.control = "start"
     m.clock = CreateObject("roTimespan")
 
     if m.server <> "" and m.user <> "" and m.pass <> "" then
@@ -434,34 +442,50 @@ sub scanIndex()
     t.control = "RUN"
 end sub
 
-' every title of this section into a small file in the background, so searching takes seconds
+' every title of this section into a small file, so searching takes seconds. It is kept between
+' sessions and refreshed once a day; the app prepares it from the start (see onPrepTimer).
 sub startIndex()
-    mode = m.mode
-    if mode <> "movies" and mode <> "series" then return
-    if m.indexReady.DoesExist(mode) or m.indexTasks[mode] <> invalid then return
     ids = []
     for each id in m.catIds
         if Left(id, 2) <> "__" and id <> "" then ids.push(id)
     end for
-    if ids.Count() = 0 then return
+    runIndex(m.mode, ids, 6)
+end sub
+
+sub runIndex(mode as string, ids as object, parallel as integer)
+    if mode <> "movies" and mode <> "series" then return
+    if m.indexTasks[mode] <> invalid then return
+    if m.server = "" or m.user = "" or m.pass = "" then return
     t = CreateObject("roSGNode", "ApiTask")
     t.server = m.server
     t.user = m.user
     t.pass = m.pass
     t.kind = "index"
     t.mode = mode
+    t.param = parallel.ToStr()
     t.extra = FormatJson(ids)
     t.observeField("progress", "onIndexProgress")
     m.indexTasks[mode] = t
     t.control = "RUN"
 end sub
 
+' a few seconds after the app opens: movies' index, then series' (only if older than a day)
+sub onPrepTimer()
+    if m.indexTasks["movies"] = invalid and not m.prepDone.DoesExist("movies") then
+        runIndex("movies", [], 2)
+    else if m.indexTasks["movies"] = invalid and m.indexTasks["series"] = invalid and not m.prepDone.DoesExist("series") then
+        runIndex("series", [], 2)
+    end if
+end sub
+
 sub onIndexProgress(ev as object)
     t = ev.getRoSGNode()
     mode = t.mode
-    if t.progress = "done" then
-        m.indexReady[mode] = true
+    if t.progress = "done" or t.progress = "failed" then
+        if t.progress = "done" then m.indexReady[mode] = true
         m.indexTasks[mode] = invalid
+        m.prepDone[mode] = true
+        if not m.prepDone.DoesExist("series") then m.prepTimer.control = "start"
         if m.pendingSearch = true and m.mode = mode and m.currentCat = "__search" then
             m.pendingSearch = false
             m.gridStatus.text = "Buscando «" + m.searchText + "»..."

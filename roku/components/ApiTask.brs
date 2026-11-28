@@ -316,25 +316,52 @@ end sub
 ' and each title kept as one short line "name for matching<TAB>name<TAB>id<TAB>ext<TAB>poster".
 ' A search then only reads that small file: seconds instead of minutes.
 
+' kept between sessions (cachefs:) and refreshed once a day in the background
 function indexFile(mode as string) as string
-    return "tmp:/idx_" + mode + ".txt"
+    return "cachefs:/idx_" + mode + ".txt"
 end function
 
 sub buildIndex()
     mode = m.top.mode
     file = indexFile(mode)
+    stamp = file + ".done"
     fs = CreateObject("roFileSystem")
-    if fs.Exists(file + ".done") then
-        m.top.progress = "done"
-        return
+    now = CreateObject("roDateTime").AsSeconds()
+    if fs.Exists(file) and fs.Exists(stamp) then
+        if now - Val(ReadAsciiFile(stamp)) < 86400 then
+            m.top.progress = "done"
+            return
+        end if
     end if
-    fs.Delete(file)
-    cats = ParseJson(m.top.extra)
-    if type(cats) <> "roArray" then return
     series = (mode = "series")
+    esc = CreateObject("roUrlTransfer")
+    cats = ParseJson(m.top.extra)
+    if type(cats) <> "roArray" or cats.Count() = 0 then
+        ' opened from the app start: ask the categories first
+        catAction = "get_vod_categories"
+        if series then catAction = "get_series_categories"
+        body = fetch(m.top.server + "/player_api.php?username=" + esc.Escape(m.top.user) + "&password=" + esc.Escape(m.top.pass) + "&action=" + catAction)
+        cats = []
+        if body <> invalid then
+            arr = ParseJson(body)
+            if type(arr) = "roArray" then
+                for each c in arr
+                    if type(c) = "roAssociativeArray" then cats.push(toStr(c.category_id))
+                end for
+            end if
+        end if
+        if cats.Count() = 0 then
+            m.top.progress = "failed"
+            return
+        end if
+    end if
+    ' while the user waits: six at a time; in the background (app just opened): two, to leave room for the channel
+    parallel = Val(m.top.param)
+    if parallel < 1 then parallel = 6
+    newFile = file + ".new"
+    fs.Delete(newFile)
     action = "get_vod_streams"
     if series then action = "get_series"
-    esc = CreateObject("roUrlTransfer")
     base = m.top.server + "/player_api.php?username=" + esc.Escape(m.top.user) + "&password=" + esc.Escape(m.top.pass) + "&action=" + action + "&category_id="
     port = CreateObject("roMessagePort")
     active = {}
@@ -344,7 +371,7 @@ sub buildIndex()
     done = 0
     sep = Chr(9)
     while nextI < total or active.Count() > 0
-        while active.Count() < 6 and nextI < total
+        while active.Count() < parallel and nextI < total
             x = CreateObject("roUrlTransfer")
             x.SetMessagePort(port)
             x.SetUrl(base + esc.Escape(toStr(cats[nextI])))
@@ -385,15 +412,22 @@ sub buildIndex()
                     if lines.Count() > 0 then
                         ba = CreateObject("roByteArray")
                         ba.FromAsciiString(lines.Join(Chr(10)) + Chr(10))
-                        ba.AppendFile(file)
+                        ba.AppendFile(newFile)
                     end if
                 end if
             end if
             m.top.progress = done.ToStr() + "/" + total.ToStr()
         end if
     end while
-    if done >= total then WriteAsciiFile(file + ".done", "ok")
-    m.top.progress = "done"
+    if done >= total and fs.Exists(newFile) then
+        fs.Delete(file)
+        fs.Rename(newFile, file)
+        WriteAsciiFile(stamp, CreateObject("roDateTime").AsSeconds().ToStr())
+        m.top.progress = "done"
+    else
+        fs.Delete(newFile)
+        m.top.progress = "failed"
+    end if
 end sub
 
 function clean(s as string) as string
