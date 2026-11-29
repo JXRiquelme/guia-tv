@@ -128,7 +128,7 @@ object Playlist {
                         number = out.size + 1,
                         name = name,
                         tvgId = attrs["tvg-id"].orEmpty(),
-                        logo = attrs["tvg-logo"].orEmpty().ifEmpty { fallbackLogo(name) },
+                        logo = fallbackLogo(name).ifEmpty { attrs["tvg-logo"].orEmpty() },
                         url = line,
                     )
                 )
@@ -227,10 +227,14 @@ object Guide {
     }
 }
 
-/** Logos for channels whose list entry has none (looked up by name). */
+/** Universal+ channels: one uniform set of square logos (kept in this repo), used for all five. */
+private const val LOGO_BASE = "https://raw.githubusercontent.com/JXRiquelme/guia-tv/main/logos/"
 private val FALLBACK_LOGOS = listOf(
-    "universal cinema" to "https://raw.githubusercontent.com/tv-logo/tv-logos/main/countries/world-latin-america/universal-cinema-lam.png",
-    "universal comedy" to "https://raw.githubusercontent.com/tv-logo/tv-logos/main/countries/world-latin-america/universal-comedy-lam.png",
+    "universal premiere" to LOGO_BASE + "universal-premiere.png",
+    "universal cinema" to LOGO_BASE + "universal-cinema.png",
+    "universal comedy" to LOGO_BASE + "universal-comedy.png",
+    "universal crime" to LOGO_BASE + "universal-crime.png",
+    "universal reality" to LOGO_BASE + "universal-reality.png",
 )
 
 internal fun fallbackLogo(name: String): String {

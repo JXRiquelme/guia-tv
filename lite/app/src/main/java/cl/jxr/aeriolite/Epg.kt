@@ -50,7 +50,7 @@ class EpgView(context: Context, private val host: Host) : View(context) {
     fun setCompact(compact: Boolean) {
         this.compact = compact
         // upright: number + logo only (the name shows only when a channel has no logo)
-        val w = dp(if (compact) 128f else 210f)
+        val w = dp(if (compact) 96f else 210f)
         if (w != chanW) { chanW = w; invalidate() }
     }
     private var compact = false
@@ -147,8 +147,9 @@ class EpgView(context: Context, private val host: Host) : View(context) {
             val ch = rows[r]
             // channel column
             canvas.drawRect(0f, top, chanW - gap, top + rowH - gap, if (r == row) chanSelPaint else chanPaint)
-            canvas.drawText(ch.number.toString(), dp(8f), top + rowH / 2 + dp(5f), numPaint)
-            var nameX = dp(40f)
+            // upright: no number column (more room for the logo and the programmes)
+            if (!compact) canvas.drawText(ch.number.toString(), dp(8f), top + rowH / 2 + dp(5f), numPaint)
+            var nameX = if (compact) dp(8f) else dp(40f)
             val bmpLogo = host.logo(ch.logo)
             if (compact) {
                 if (bmpLogo == null && ch.logo.isNotEmpty() && !host.logoFailed(ch.logo)) {
