@@ -40,7 +40,7 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: respaldo-${{ inputs.version }}
-          target_commitish: ${{ inputs.ref }}
+          target_commitish: main
           name: Respaldo TVOD Android ${{ inputs.version }}
           body: |
             Versión estable guardada para volver atrás (commit ${{ inputs.ref }}).
