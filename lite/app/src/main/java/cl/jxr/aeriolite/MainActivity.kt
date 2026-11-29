@@ -148,6 +148,10 @@ class MainActivity : Activity() {
     private lateinit var surface: View
     private lateinit var shutter: View
     private lateinit var castLogo: ImageView
+    /** Phone: system media player (notification, lock screen, live pill) for what plays here. */
+    private val phoneMedia: PhoneMedia? by lazy {
+        if (isTv) null else PhoneMedia(this, { player?.play() }, { player?.pause() })
+    }
     private lateinit var status: TextView
     private lateinit var info: LinearLayout
     private lateinit var infoLogo: ImageView
@@ -372,8 +376,8 @@ class MainActivity : Activity() {
 
     /** Keeps the system ready to move what's playing to picture in picture the moment you leave. */
     private fun updatePipParams() {
-        if (!pipAllowed || Build.VERSION.SDK_INT < 31 || castingTo != null) return
-        val watching = player?.isPlaying == true && browser.visibility != View.VISIBLE &&
+        if (!pipAllowed || Build.VERSION.SDK_INT < 31) return
+        val watching = castingTo == null && player?.isPlaying == true && browser.visibility != View.VISIBLE &&
             setup.visibility != View.VISIBLE && account.visibility != View.VISIBLE
         val ratio = if (videoW > 0 && videoH > 0) {
             val r = (videoW * videoRatio / videoH).coerceIn(0.5f, 2.3f)
@@ -435,6 +439,7 @@ class MainActivity : Activity() {
     }
 
     override fun onDestroy() {
+        phoneMedia?.release()
         main.removeCallbacksAndMessages(null)
         io.shutdownNow()
         super.onDestroy()
@@ -672,6 +677,7 @@ class MainActivity : Activity() {
             override fun onIsPlayingChanged(isPlaying: Boolean) {
                 if (vod != null) updateVodBar()
                 updatePipParams()
+                updatePhoneMedia()
             }
 
             override fun onRenderedFirstFrame() {
@@ -745,6 +751,12 @@ class MainActivity : Activity() {
         // a player that has been playing for a long time gets replaced when changing channel
         freezeFrames = -1
         freezeSince = 0L
+        // phones with the deinterlace filter: a fresh player (and video pipeline) per channel.
+        // Reusing it across channels sometimes left the picture frozen with the new sound playing.
+        if (!isTv && prefs.getInt("deint", 0) != 2) player?.let { old ->
+            old.release()
+            player = null
+        }
         val p = ensurePlayer()
         applyLanguages(p)
         p.setMediaItem(liveItem(ch))
@@ -915,6 +927,7 @@ class MainActivity : Activity() {
         main.removeCallbacks(pendingZap)
         player?.release()
         player = null
+        phoneMedia?.hide()
     }
 
     private fun stopPlayback() {
@@ -2946,9 +2959,37 @@ class MainActivity : Activity() {
         showStatus("Transmitiendo a $device\nToca la pantalla y el botón de transmitir para detener.")
         showTopButtons()
         showCastCard()
+        phoneMedia?.hide()
+        updatePipParams()
         askBackgroundPermissions()
         main.removeCallbacks(castTicker)
         main.postDelayed(castTicker, 1000)
+    }
+
+    private fun updatePhoneMedia() {
+        val pm = phoneMedia ?: return
+        val p = player
+        if (p == null || castingTo != null) { pm.hide(); return }
+        if (!p.isPlaying && !p.playWhenReady) { pm.hide(); return }
+        val w = vod
+        val title: String
+        val subtitle: String
+        val art: String
+        if (w != null) {
+            title = w.title; subtitle = w.subtitle; art = w.poster
+        } else {
+            val ch = channels.getOrNull(current) ?: return
+            title = ch.name
+            subtitle = Guide.nowNext(guide[ch.tvgId], System.currentTimeMillis()).first?.title.orEmpty()
+            art = ch.logo
+        }
+        val bmp = logos.bitmap(art) { if (player != null) updatePhoneMedia() }
+        pm.update(title, subtitle, bmp, p.isPlaying, w == null)
+        if (Build.VERSION.SDK_INT >= 33 && !prefs.getBoolean("asked_notif", false) &&
+            checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+            prefs.edit().putBoolean("asked_notif", true).apply()
+            try { requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), 42) } catch (_: Exception) {}
+        }
     }
 
     /** Casting: black area with the logo of what the TV is showing (no frozen frame). */
@@ -3001,9 +3042,12 @@ class MainActivity : Activity() {
         val w = vod
         if (w != null) {
             if (lastPositionMs > 0) history.update(w, lastPositionMs, w.duration)
-            playVod(w)
+            showStatus("Cargando…")
+            main.postDelayed({ if (castingTo == null && vod === w) playVod(w) }, 1200)
         } else if (channels.isNotEmpty() && browser.visibility != View.VISIBLE) {
-            play(current)
+            // the phone's casting connection to the provider closes first (one stream per account)
+            showStatus("Cargando…")
+            main.postDelayed({ if (castingTo == null && vod == null) play(current) }, 1200)
         }
     }
 
@@ -3770,6 +3814,11 @@ class MainActivity : Activity() {
     private fun showStatus(text: String) {
         status.text = text
         status.translationY = if (vod == null) 0f else if (GLASS) -dp(120).toFloat() else -root.height * 0.22f
+        // casting: logo above, the message below it (they don't cover each other)
+        if (castingTo != null && castLogo.visibility == View.VISIBLE) {
+            castLogo.translationY = -dp(58).toFloat()
+            status.translationY = dp(62).toFloat()
+        }
         status.visibility = View.VISIBLE
     }
 
@@ -3994,8 +4043,15 @@ class MainActivity : Activity() {
         shutter = FrameLayout(this).apply { setBackgroundColor(Color.BLACK); visibility = View.GONE }
         root.addView(shutter, FrameLayout.LayoutParams(-1, -1))
         // while casting: the channel's logo instead of a frozen picture
-        castLogo = ImageView(this).apply { scaleType = ImageView.ScaleType.FIT_CENTER; visibility = View.GONE }
-        (shutter as FrameLayout).addView(castLogo, FrameLayout.LayoutParams(dp(180), dp(110), Gravity.CENTER).apply { bottomMargin = dp(40) })
+        castLogo = ImageView(this).apply {
+            scaleType = ImageView.ScaleType.FIT_CENTER
+            visibility = View.GONE
+            // light tile: many logos are dark (HBO…) and vanish on black
+            background = GradientDrawable().apply { setColor(Color.rgb(226, 226, 230)); cornerRadius = dp(18).toFloat() }
+            setPadding(dp(14), dp(10), dp(14), dp(10))
+            clipToOutline = true
+        }
+        (shutter as FrameLayout).addView(castLogo, FrameLayout.LayoutParams(dp(150), dp(84), Gravity.CENTER))
 
         // Card of the channel that slides in while swiping
         card = LinearLayout(this).apply {

@@ -133,8 +133,13 @@ object CastProxy {
         ProxyService.stop(context.applicationContext)
     }
 
+    @Volatile private var upstream: HttpURLConnection? = null
+
     private fun stopWork() {
         running = false
+        // hang up on the provider right away: it allows one stream per account
+        upstream?.let { u -> Thread { try { u.disconnect() } catch (_: Throwable) {} }.start() }
+        upstream = null
         session?.let { try { FFmpegKit.cancel(it.sessionId) } catch (_: Throwable) {} }
         session = null
     }
@@ -267,6 +272,7 @@ object CastProxy {
             address = URL(URL(address), loc).toString()
         }
         val c = conn ?: return
+        upstream = c
         try {
             if (c.responseCode !in 200..299) { head(out, 502, "text/plain", 0); return }
             head(out, 200, "video/mp2t", -1)
