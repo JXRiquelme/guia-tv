@@ -966,10 +966,12 @@ class MainActivity : Activity() {
         val w = root.width
         val box = videoBox()
         val h = box[1]
-        if (w == 0 || h == 0 || videoW == 0 || videoH == 0) return
-        val aspect = when (aspectMode) {
-            1 -> 16f / 9f
-            2 -> 4f / 3f
+        if (w == 0 || h == 0) return
+        // no picture size yet: lay it out as 16:9 so it is never left where the last layout put it
+        val aspect = when {
+            aspectMode == 1 -> 16f / 9f
+            aspectMode == 2 -> 4f / 3f
+            videoW == 0 || videoH == 0 -> 16f / 9f
             else -> videoW * videoRatio / videoH
         }
         val lp = surface.layoutParams as FrameLayout.LayoutParams
@@ -1322,7 +1324,7 @@ class MainActivity : Activity() {
     /** Ends at [open], re-lays out without a visible jump. */
     private fun settleGuide(open: Boolean, velocity: Float = 0f) {
         val now = currentGuideProgress()
-        guideAnim?.cancel()
+        stopGuideAnim()
         guideAnim = ValueAnimator.ofFloat(now, if (open) 1f else 0f).apply {
             duration = (260 * abs((if (open) 1f else 0f) - now)).toLong().coerceIn(120, 300)
             interpolator = ease
@@ -1336,6 +1338,20 @@ class MainActivity : Activity() {
             })
             start()
         }
+    }
+
+    /** Stops the open/close animation where it is (without running its "finished" step). */
+    private fun stopGuideAnim() {
+        val a = guideAnim ?: return
+        guideAnim = null
+        a.cancel()
+    }
+
+    /** After the guide settles: the picture sits exactly in its place for the new layout. */
+    private val settleVideo = Runnable {
+        if (guideAnim != null || guideDragging || epgDragging || dragging) return@Runnable
+        fitVideo()
+        if (surface.translationY != 0f) surface.animate().translationY(0f).setDuration(160).start()
     }
 
     private fun currentGuideProgress(): Float {
@@ -1360,6 +1376,9 @@ class MainActivity : Activity() {
                 return true
             }
         })
+        main.removeCallbacks(settleVideo)
+        main.postDelayed(settleVideo, 120)
+        main.postDelayed(settleVideo, 600)
         if (open) {
             info.visibility = View.GONE
             info.alpha = 1f
@@ -1453,7 +1472,7 @@ class MainActivity : Activity() {
             MotionEvent.ACTION_MOVE -> {
                 cardVelocity?.addMovement(e)
                 val dy = e.rawY - cardDownY
-                if (!guideDragging && dy < -slop) { guideDragging = true; guideAnim?.cancel(); prepareGuideOpening() }
+                if (!guideDragging && dy < -slop) { guideDragging = true; stopGuideAnim(); prepareGuideOpening() }
                 if (guideDragging) guideProgress(-dy / travel)
             }
             MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
@@ -3633,7 +3652,7 @@ class MainActivity : Activity() {
                 MotionEvent.ACTION_DOWN -> { epgDragY = e.rawY; epgDragging = false }
                 MotionEvent.ACTION_MOVE -> {
                     val dy = e.rawY - epgDragY
-                    if (!epgDragging && dy > slop) { epgDragging = true; guideAnim?.cancel() }
+                    if (!epgDragging && dy > slop) { epgDragging = true; stopGuideAnim() }
                     if (epgDragging) guideProgress(1 - dy.coerceAtLeast(0f) / travel)
                 }
                 MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
