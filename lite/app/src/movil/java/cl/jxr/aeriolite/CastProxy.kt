@@ -1,0 +1,324 @@
+package cl.jxr.aeriolite
+
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.app.Service
+import android.content.Context
+import android.content.Intent
+import android.content.pm.ServiceInfo
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
+import android.net.wifi.WifiManager
+import android.os.Build
+import android.os.Handler
+import android.os.IBinder
+import android.os.Looper
+import android.os.PowerManager
+import com.arthenica.ffmpegkit.FFmpegKit
+import com.arthenica.ffmpegkit.FFmpegSession
+import java.io.BufferedInputStream
+import java.io.File
+import java.io.InputStream
+import java.io.OutputStream
+import java.net.HttpURLConnection
+import java.net.Inet4Address
+import java.net.InetAddress
+import java.net.ServerSocket
+import java.net.Socket
+import java.net.URL
+
+/**
+ * Casting a live channel to a Chromecast / Google TV with only the phone app.
+ *
+ * Chromecast can't open the provider's continuous .ts streams, nor some of their audio (LATM, MP2).
+ * So the phone turns the channel into HLS while casting: the picture is copied as it is and only the
+ * sound is converted to AAC (light work). The TV reads it from the phone over the Wi-Fi:
+ *
+ *   provider ──https──> phone /in ──> FFmpeg (video copy, audio→AAC) ──> /hls/live.m3u8 ──> TV
+ *
+ * It runs as a foreground service, so it keeps going with the phone locked.
+ */
+object CastProxy {
+    private const val TAG_DIR = "cast-hls"
+    private val main = Handler(Looper.getMainLooper())
+
+    @Volatile private var server: ServerSocket? = null
+    @Volatile private var source: String? = null
+    @Volatile private var session: FFmpegSession? = null
+    @Volatile private var running = false
+    private var dir: File? = null
+    private var generation = 0
+    var lastError: String? = null
+        private set
+
+    /** Starts (or switches to) [url]. [ready] gets the address for the TV once the first pieces exist, or null. */
+    fun start(context: Context, url: String, title: String, ready: (String?) -> Unit) {
+        val app = context.applicationContext
+        val gen = ++generation
+        stopWork()
+        source = url
+        running = true
+        lastError = null
+        val d = File(app.cacheDir, TAG_DIR).apply { deleteRecursively(); mkdirs() }
+        dir = d
+        try {
+            ProxyService.start(app, title)
+        } catch (_: Throwable) { }
+        Thread {
+            try {
+                val s = server ?: ServerSocket(0).also { server = it; serve(it) }
+                val ip = lanAddress(app)
+                if (ip == null) { fail(gen, ready, "El teléfono no está conectado a Wi-Fi."); return@Thread }
+                runFfmpeg(gen, s.localPort, d)
+                // wait for the playlist with at least two pieces (about 8 s)
+                val playlist = File(d, "live.m3u8")
+                val until = System.currentTimeMillis() + 25_000
+                while (System.currentTimeMillis() < until && gen == generation) {
+                    if (playlist.exists() && playlist.readText().split("#EXTINF").size >= 3) {
+                        val address = "http://$ip:${s.localPort}/hls/live.m3u8"
+                        main.post { if (gen == generation) ready(address) }
+                        return@Thread
+                    }
+                    if (session == null && lastError != null) break
+                    Thread.sleep(300)
+                }
+                fail(gen, ready, lastError ?: "El canal no respondió a tiempo.")
+            } catch (e: Throwable) {
+                fail(gen, ready, e.message ?: "No se pudo preparar la transmisión.")
+            }
+        }.start()
+    }
+
+    private fun fail(gen: Int, ready: (String?) -> Unit, message: String) {
+        lastError = message
+        main.post { if (gen == generation) { ready(null) } }
+    }
+
+    /** Ends everything (casting stopped). */
+    fun stop(context: Context) {
+        generation++
+        stopWork()
+        try { server?.close() } catch (_: Exception) {}
+        server = null
+        ProxyService.stop(context.applicationContext)
+    }
+
+    private fun stopWork() {
+        running = false
+        session?.let { try { FFmpegKit.cancel(it.sessionId) } catch (_: Throwable) {} }
+        session = null
+    }
+
+    // ------------------------------------------------------------------ FFmpeg
+
+    private fun runFfmpeg(gen: Int, port: Int, d: File) {
+        if (!running || gen != generation) return
+        // ever-growing piece numbers: after a reconnection the TV keeps going instead of starting over
+        val first = (System.currentTimeMillis() / 4000).toString()
+        val args = arrayOf(
+            "-hide_banner", "-loglevel", "error",
+            "-fflags", "+genpts+discardcorrupt",
+            "-analyzeduration", "3000000", "-probesize", "3000000",
+            "-i", "http://127.0.0.1:$port/in",
+            "-map", "0:v:0", "-map", "0:a:0?",
+            "-c:v", "copy",
+            "-c:a", "aac", "-b:a", "160k", "-ac", "2",
+            "-f", "hls",
+            "-hls_time", "4",
+            "-hls_list_size", "8",
+            "-hls_flags", "delete_segments+omit_endlist+discont_start+independent_segments",
+            "-start_number", first,
+            "-hls_segment_filename", File(d, "seg%d.ts").absolutePath,
+            File(d, "live.m3u8").absolutePath,
+        )
+        session = FFmpegKit.executeWithArgumentsAsync(args) { s ->
+            if (gen != generation || !running) return@executeWithArgumentsAsync
+            val log = s.allLogsAsString.orEmpty().trim().lines().lastOrNull { it.isNotBlank() }
+            lastError = when {
+                log?.contains("aac", true) == true && log.contains("encoder", true) -> "Este teléfono no puede convertir el audio."
+                log != null -> "El canal se cortó: $log"
+                else -> "El canal se cortó."
+            }
+            session = null
+            // the provider dropped the stream: start again a moment later (the TV keeps the playlist)
+            main.postDelayed({ if (gen == generation && running) Thread { runFfmpeg(gen, port, d) }.start() }, 1500)
+        }
+    }
+
+    // ------------------------------------------------------------------ tiny web server
+
+    private fun serve(s: ServerSocket) {
+        Thread {
+            while (!s.isClosed) {
+                val c = try { s.accept() } catch (e: Exception) { break }
+                Thread { handle(c) }.start()
+            }
+        }.start()
+    }
+
+    private fun readLine(input: InputStream): String? {
+        val sb = StringBuilder()
+        while (true) {
+            val b = input.read()
+            if (b < 0) return if (sb.isEmpty()) null else sb.toString()
+            if (b == '\n'.code) return sb.toString().trimEnd('\r')
+            sb.append(b.toChar())
+            if (sb.length > 8192) return null
+        }
+    }
+
+    private fun handle(sock: Socket) {
+        try {
+            sock.use { c ->
+                c.soTimeout = 30_000
+                val input = BufferedInputStream(c.getInputStream())
+                val request = readLine(input) ?: return
+                while (true) { val l = readLine(input) ?: break; if (l.isEmpty()) break }
+                val parts = request.split(' ')
+                val method = parts.getOrNull(0).orEmpty()
+                val path = parts.getOrNull(1).orEmpty().substringBefore('?')
+                val out = c.getOutputStream()
+                when {
+                    method == "OPTIONS" -> head(out, 204, "text/plain", 0)
+                    path == "/in" && c.inetAddress.isLoopbackAddress -> relay(out)
+                    path.startsWith("/hls/") -> file(out, path.removePrefix("/hls/"), method == "HEAD")
+                    else -> head(out, 404, "text/plain", 0)
+                }
+            }
+        } catch (_: Exception) {
+        }
+    }
+
+    private fun head(out: OutputStream, code: Int, type: String, length: Long, extra: String = "") {
+        val status = when (code) { 200 -> "OK"; 204 -> "No Content"; 404 -> "Not Found"; else -> "Error" }
+        val len = if (length >= 0) "Content-Length: $length\r\n" else ""
+        out.write(("HTTP/1.1 $code $status\r\nContent-Type: $type\r\n$len" +
+            "Access-Control-Allow-Origin: *\r\nAccess-Control-Allow-Headers: *\r\nAccess-Control-Allow-Methods: GET, HEAD, OPTIONS\r\n" +
+            "Cache-Control: no-cache\r\n$extra" + "Connection: close\r\n\r\n").toByteArray())
+    }
+
+    private fun file(out: OutputStream, name: String, headOnly: Boolean) {
+        val d = dir
+        if (d == null || name.contains("/") || name.contains("..")) { head(out, 404, "text/plain", 0); return }
+        val f = File(d, name)
+        if (!f.exists()) { head(out, 404, "text/plain", 0); return }
+        val bytes = f.readBytes()
+        val type = if (name.endsWith(".m3u8")) "application/vnd.apple.mpegurl" else "video/mp2t"
+        head(out, 200, type, bytes.size.toLong())
+        if (!headOnly) out.write(bytes)
+        out.flush()
+    }
+
+    /** FFmpeg reads the channel here; the phone fetches it from the provider (https, redirects, user agent). */
+    private fun relay(out: OutputStream) {
+        var address = source ?: return
+        var conn: HttpURLConnection? = null
+        for (hop in 0 until 6) {
+            val c = URL(address).openConnection() as HttpURLConnection
+            c.instanceFollowRedirects = false
+            c.connectTimeout = 15_000
+            c.readTimeout = 20_000
+            c.setRequestProperty("User-Agent", Net.USER_AGENT)
+            c.setRequestProperty("Connection", "close")
+            val code = c.responseCode
+            if (code !in 300..399) { conn = c; break }
+            val loc = c.getHeaderField("Location")
+            c.disconnect()
+            if (loc == null) break
+            address = URL(URL(address), loc).toString()
+        }
+        val c = conn ?: return
+        try {
+            if (c.responseCode !in 200..299) { head(out, 502, "text/plain", 0); return }
+            head(out, 200, "video/mp2t", -1)
+            val buf = ByteArray(64 * 1024)
+            c.inputStream.use { input ->
+                while (running) {
+                    val n = input.read(buf)
+                    if (n < 0) break
+                    out.write(buf, 0, n)
+                }
+            }
+        } finally {
+            c.disconnect()
+        }
+    }
+
+    /** The phone's address on the Wi-Fi (what the TV connects to). */
+    private fun lanAddress(context: Context): String? {
+        val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+        val nets = cm.allNetworks
+        for (n in nets) {
+            val caps = cm.getNetworkCapabilities(n) ?: continue
+            if (!caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) && !caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET)) continue
+            val lp = cm.getLinkProperties(n) ?: continue
+            lp.linkAddresses.map { it.address }.firstOrNull { it is Inet4Address && !it.isLoopbackAddress }?.let { return it.hostAddress }
+        }
+        return null
+    }
+}
+
+/** Keeps the conversion alive with the screen off (notification "Transmitiendo…"). */
+class ProxyService : Service() {
+    private var wake: PowerManager.WakeLock? = null
+    private var wifi: WifiManager.WifiLock? = null
+
+    companion object {
+        private const val CHANNEL = "cast"
+        fun start(context: Context, title: String) {
+            val i = Intent(context, ProxyService::class.java).putExtra("title", title)
+            if (Build.VERSION.SDK_INT >= 26) context.startForegroundService(i) else context.startService(i)
+        }
+        fun stop(context: Context) {
+            context.stopService(Intent(context, ProxyService::class.java))
+        }
+    }
+
+    override fun onBind(intent: Intent?): IBinder? = null
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (intent?.action == "stop") {
+            CastProxy.stop(this)
+            stopSelf()
+            return START_NOT_STICKY
+        }
+        val title = intent?.getStringExtra("title").orEmpty()
+        val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        if (Build.VERSION.SDK_INT >= 26) {
+            nm.createNotificationChannel(NotificationChannel(CHANNEL, "Transmisión a la TV", NotificationManager.IMPORTANCE_LOW))
+        }
+        val open = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
+            PendingIntent.FLAG_IMMUTABLE)
+        val stop = PendingIntent.getService(this, 1, Intent(this, ProxyService::class.java).setAction("stop"), PendingIntent.FLAG_IMMUTABLE)
+        @Suppress("DEPRECATION")
+        val b = if (Build.VERSION.SDK_INT >= 26) Notification.Builder(this, CHANNEL) else Notification.Builder(this)
+        val n = b.setSmallIcon(android.R.drawable.ic_media_play)
+            .setContentTitle("Transmitiendo a la TV")
+            .setContentText(title.ifEmpty { "TVOD" })
+            .setContentIntent(open)
+            .setOngoing(true)
+            .addAction(Notification.Action.Builder(null, "Detener", stop).build())
+            .build()
+        if (Build.VERSION.SDK_INT >= 29) startForeground(7, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK) else startForeground(7, n)
+        if (wake == null) {
+            wake = (getSystemService(Context.POWER_SERVICE) as PowerManager)
+                .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "tvod:cast").apply { setReferenceCounted(false); acquire(6 * 60 * 60 * 1000L) }
+        }
+        if (wifi == null) {
+            @Suppress("DEPRECATION")
+            wifi = (applicationContext.getSystemService(Context.WIFI_SERVICE) as WifiManager)
+                .createWifiLock(WifiManager.WIFI_MODE_FULL_HIGH_PERF, "tvod:cast").apply { setReferenceCounted(false); acquire() }
+        }
+        return START_NOT_STICKY
+    }
+
+    override fun onDestroy() {
+        try { wake?.release() } catch (_: Exception) {}
+        try { wifi?.release() } catch (_: Exception) {}
+        wake = null
+        wifi = null
+        super.onDestroy()
+    }
+}

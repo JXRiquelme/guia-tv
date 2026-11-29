@@ -80,6 +80,7 @@ class Caster(
         }
 
         override fun onSessionEnded(session: CastSession, error: Int) {
+            CastProxy.stop(context)
             onEnded(lastPosition)
         }
 
@@ -149,6 +150,7 @@ class Caster(
     }
 
     fun stop() {
+        CastProxy.stop(context)
         cast()?.sessionManager?.endCurrentSession(true)
     }
 
@@ -164,6 +166,16 @@ class Caster(
      */
     private fun load(session: CastSession, m: CastMedia) {
         val token = ++loadToken
+        if (m.live) {
+            // live channels go through the phone: video copied, sound converted (CastProxy)
+            CastProxy.start(context, m.url, m.title) { address ->
+                if (token != loadToken) return@start
+                if (address != null) sendTo(session, m, address, true)
+                else failed("No se pudo preparar el canal para la TV. ${CastProxy.lastError.orEmpty()}")
+            }
+            return
+        }
+        CastProxy.stop(context)
         val started = System.currentTimeMillis()
         Thread {
             var url = resolve(m.url)
@@ -221,13 +233,20 @@ class Caster(
             .setStreamType(if (m.live) MediaInfo.STREAM_TYPE_LIVE else MediaInfo.STREAM_TYPE_BUFFERED)
             .setContentType(type)
             .setMetadata(meta)
+            .apply {
+                // the phone's HLS pieces are MPEG-TS (H.264/H.265 + AAC)
+                if (hls) {
+                    setHlsSegmentFormat(com.google.android.gms.cast.HlsSegmentFormat.TS)
+                    setHlsVideoSegmentFormat(com.google.android.gms.cast.HlsVideoSegmentFormat.MPEG2_TS)
+                }
+            }
             .build()
         val request = MediaLoadRequestData.Builder()
             .setMediaInfo(info)
             .setAutoplay(true)
             .setCurrentTime(if (m.live) 0 else m.positionMs)
             .build()
-        val message = if (m.live) "La TV no pudo abrir este canal: el servidor no lo entrega en un formato que Chromecast acepte. Prueba otra opción del canal."
+        val message = if (m.live) "La TV no pudo abrir este canal. Prueba otra opción del canal."
             else "La TV no pudo reproducir este contenido (formato no compatible con Chromecast)."
         watch(client, message)
         client.load(request).setResultCallback { result ->

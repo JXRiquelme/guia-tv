@@ -20,8 +20,8 @@ android {
         applicationId = "cl.jxr.aeriolite"
         minSdk = 21
         targetSdk = 35
-        versionCode = 68
-        versionName = "1.64"
+        versionCode = 69
+        versionName = "1.65"
         // ARM only (phones and Android TV boxes): keeps the FFmpeg part small
         ndk { abiFilters += listOf("armeabi-v7a", "arm64-v8a") }
         buildConfigField("String", "SUPABASE_URL", cloudValue("supabase_url"))
@@ -42,6 +42,8 @@ android {
         }
         create("movil") {
             dimension = "device"
+            // the cast converter (FFmpeg) needs Android 7+
+            minSdk = 24
             buildConfigField("boolean", "TV", "false")
         }
     }
@@ -90,4 +92,6 @@ dependencies {
     // Google Cast: phone/tablet app only (the TV app doesn't include it)
     "movilImplementation"("com.google.android.gms:play-services-cast-framework:21.4.0")
     "movilImplementation"("androidx.mediarouter:mediarouter:1.6.0")
+    // FFmpeg for casting: copies the picture, converts the sound to AAC (only while casting)
+    "movilImplementation"("dev.ffmpegkit-maintained:ffmpeg:6.0.3")
 }

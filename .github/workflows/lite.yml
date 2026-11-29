@@ -29,6 +29,13 @@ jobs:
           cp lite/app/build/outputs/apk/tv/release/app-tv-release.apk aeriotv-lite-tv.apk
           cp lite/app/build/outputs/apk/movil/release/app-movil-release.apk aeriotv-lite-movil.apk
           ls -l *.apk
+      - name: Revisar FFmpeg del móvil (conversión para transmitir)
+        continue-on-error: true
+        run: |
+          mkdir -p ff && cd ff && unzip -q -o ../aeriotv-lite-movil.apk 'lib/*' || true
+          ls lib/*/ | head -40
+          for f in lib/arm64-v8a/libavcodec*.so; do echo "$f"; strings "$f" | grep -E -c "aac_coder" ; strings "$f" | grep -E -x "aac_latm|mp2|aac" | sort -u; done
+          for f in lib/arm64-v8a/libavformat*.so; do echo "$f"; strings "$f" | grep -E -c "hls_list_size|mpegts_service_id"; done
       - uses: actions/upload-artifact@v4
         with:
           name: aeriotv-lite

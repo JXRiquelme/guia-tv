@@ -8,3 +8,6 @@
 # Sign in with Google (Credential Manager finds its Play services provider by reflection)
 -if class androidx.credentials.CredentialManager
 -keep class androidx.credentials.playservices.** { *; }
+
+# FFmpeg (casting converter) calls back into its Java classes from native code
+-keep class com.arthenica.** { *; }
