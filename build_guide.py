@@ -38,6 +38,7 @@ CHANNELS = [
     ("usa", "USA Network", [("ar", "Canal.USA.Network.(Argentina).ar", 0), ("srv", "SYFYLA", 0)]),
     ("tntseries", "TNT Series", [("srv", "TNTSPAH", 0)]),
     ("adultswim", "Adult Swim", [("srv", "ADSMH", 0)]),
+    ("trutv", "truTV", [("srv", "GTRUTV", 0)]),
     ("universaltv", "Universal TV", [("srv", "UNILAHD", 0)]),
     ("warner", "Warner", [("srv", "WARCOL", -120), ("cl", "Canal.Warner.TV.(Chile).cl", 0)]),
     ("cinemax", "Cinemax", [("cl", "Canal.Cinemax.(Chile).cl", 0), ("srv", "CINECHL", 0)]),
