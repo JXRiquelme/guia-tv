@@ -754,8 +754,12 @@ class MainActivity : Activity() {
         // phones with the deinterlace filter: a fresh player (and video pipeline) per channel.
         // Reusing it across channels sometimes left the picture frozen with the new sound playing.
         if (!isTv && prefs.getInt("deint", 0) != 2) player?.let { old ->
-            old.release()
+            // stop it now, let it go a little later: releasing right away froze the screen for a moment
+            old.playWhenReady = false
+            old.stop()
+            old.clearVideoSurface()
             player = null
+            main.postDelayed({ try { old.release() } catch (_: Exception) {} }, 2500)
         }
         val p = ensurePlayer()
         applyLanguages(p)
@@ -1399,6 +1403,7 @@ class MainActivity : Activity() {
         updateInfo()
         updatePortraitBar()
         for (v in listOf(portraitTabs, portraitBar, info)) {
+            if (v.visibility == View.VISIBLE && v.alpha >= 0.99f) continue   // already there: leave it still
             v.animate().cancel()
             if (v.visibility != View.VISIBLE) { v.alpha = 0f; v.visibility = View.VISIBLE }
             v.animate().alpha(1f).setDuration(220).start()
@@ -2992,6 +2997,10 @@ class MainActivity : Activity() {
         }
     }
 
+    /** Rounded grey tile behind channel logos (black and white logos both read on it). */
+    private fun logoTile() = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
+        intArrayOf(Color.rgb(190, 190, 196), Color.rgb(150, 150, 157))).apply { cornerRadius = dp(20).toFloat() }
+
     /** Casting: black area with the logo of what the TV is showing (no frozen frame). */
     private fun showCastCard() {
         if (castingTo == null) return
@@ -4046,8 +4055,8 @@ class MainActivity : Activity() {
         castLogo = ImageView(this).apply {
             scaleType = ImageView.ScaleType.FIT_CENTER
             visibility = View.GONE
-            // light tile: many logos are dark (HBO…) and vanish on black
-            background = GradientDrawable().apply { setColor(Color.rgb(226, 226, 230)); cornerRadius = dp(18).toFloat() }
+            // grey tile: many logos are dark (HBO…) and vanish on black
+            background = logoTile()
             setPadding(dp(14), dp(10), dp(14), dp(10))
             clipToOutline = true
         }
@@ -4057,11 +4066,14 @@ class MainActivity : Activity() {
         card = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
-            if (GLASS) background = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(0xFF23262E.toInt(), 0xFF08090B.toInt()))
-            else setBackgroundColor(0xFF000000.toInt())
+            setBackgroundColor(0xFF000000.toInt())
             visibility = View.GONE
         }
-        cardLogo = ImageView(this).apply { scaleType = ImageView.ScaleType.FIT_CENTER }
+        cardLogo = ImageView(this).apply {
+            scaleType = ImageView.ScaleType.FIT_CENTER
+            // phones: the logo sits on a rounded grey tile (like Apple TV icons), so black logos show on black
+            if (GLASS) { background = logoTile(); setPadding(dp(18), dp(14), dp(18), dp(14)) }
+        }
         card.addView(cardLogo, LinearLayout.LayoutParams(dp(220), dp(124)).apply { bottomMargin = dp(18) })
         cardName = text(30f, bold = true).apply { gravity = Gravity.CENTER }
         cardNow = text(18f, MUTED).apply { gravity = Gravity.CENTER }
