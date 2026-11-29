@@ -207,6 +207,10 @@ class Caster(
             statusCallback?.let { (c, cb) -> c.unregisterCallback(cb) }
             statusCallback = null
             // live channels go through the phone: video copied, sound converted (CastProxy)
+            // the phone restarted the channel (cut or stall): the TV loads the fresh address
+            CastProxy.onNewAddress = { address ->
+                if (token == loadToken && session.isConnected) sendTo(session, m, address, true)
+            }
             CastProxy.start(context, m.url, m.title) { address ->
                 if (token != loadToken) return@start
                 if (address != null) sendTo(session, m, address, true)
@@ -255,7 +259,10 @@ class Caster(
         return url
     }
 
+    private var sendToken = 0
+
     private fun sendTo(session: CastSession, m: CastMedia, url: String, hls: Boolean) {
+        val sent = ++sendToken
         val client = session.remoteMediaClient ?: return failed("El equipo no aceptó el contenido.")
         val type = when {
             hls -> "application/x-mpegurl"
@@ -287,7 +294,7 @@ class Caster(
             .build()
         val message = if (m.live) "La TV no pudo abrir este canal. Prueba otra opción del canal."
             else "La TV no pudo reproducir este contenido (formato no compatible con Chromecast)."
-        watch(client, message)
+        if (m.live && hls) watchLive(client, request, message) else watch(client, message)
         client.load(request).setResultCallback { result ->
             if (!result.status.isSuccess) failed(message)
         }
@@ -297,14 +304,45 @@ class Caster(
             val token = loadToken
             for (delay in listOf(14_000L, 30_000L)) {
                 main.postDelayed({
-                    if (token != loadToken || !session.isConnected) return@postDelayed
+                    if (token != loadToken || sent != sendToken || !session.isConnected) return@postDelayed
                     val st = client.mediaStatus
                     if (st?.playerState == MediaStatus.PLAYER_STATE_PLAYING) return@postDelayed
-                    watch(client, message)
                     client.load(request)
                 }, delay)
             }
+            // while watching: a TV that stays stuck (buffering or stopped) for ~20 s gets the channel again
+            var stuckSince = 0L
+            val check = object : Runnable {
+                override fun run() {
+                    if (token != loadToken || sent != sendToken || !session.isConnected) return
+                    val st = client.mediaStatus?.playerState
+                    val now = System.currentTimeMillis()
+                    if (st == MediaStatus.PLAYER_STATE_PLAYING || st == MediaStatus.PLAYER_STATE_PAUSED) stuckSince = 0L
+                    else if (stuckSince == 0L) stuckSince = now
+                    else if (now - stuckSince > 20_000) { stuckSince = 0L; client.load(request) }
+                    main.postDelayed(this, 5_000)
+                }
+            }
+            main.postDelayed(check, 45_000)
         }
+    }
+
+    /** Live through the phone: an error on the TV means "load it again", up to 3 times in a row. */
+    private fun watchLive(client: RemoteMediaClient, request: MediaLoadRequestData, message: String) {
+        statusCallback?.let { (c, cb) -> c.unregisterCallback(cb) }
+        var errors = 0
+        val cb = object : RemoteMediaClient.Callback() {
+            override fun onStatusUpdated() {
+                val st = client.mediaStatus ?: return
+                if (st.playerState == MediaStatus.PLAYER_STATE_PLAYING) errors = 0
+                if (st.playerState == MediaStatus.PLAYER_STATE_IDLE && st.idleReason == MediaStatus.IDLE_REASON_ERROR) {
+                    if (++errors > 3) failed(message)
+                    else main.postDelayed({ client.load(request) }, 1500)
+                }
+            }
+        }
+        client.registerCallback(cb)
+        statusCallback = client to cb
     }
 
     /** The receiver can accept the request and fail later: then stop instead of staying on the cast icon. */

@@ -148,6 +148,7 @@ class MainActivity : Activity() {
     private lateinit var surface: View
     private lateinit var shutter: View
     private lateinit var castLogo: ImageView
+    private lateinit var castLabel: TextView
     /** Phone: system media player (notification, lock screen, live pill) for what plays here. */
     private val phoneMedia: PhoneMedia? by lazy {
         if (isTv) null else PhoneMedia(this, { player?.play() }, { player?.pause() })
@@ -2980,9 +2981,10 @@ class MainActivity : Activity() {
         castingTo = device
         if (vod != null) saveVodProgress()
         stopPlayback()
-        showStatus("Transmitiendo a $device\nToca la pantalla y el botón de transmitir para detener.")
+        hideStatus()
         showTopButtons()
         showCastCard()
+        updateCastLabel()
         phoneMedia?.hide()
         updatePipParams()
         askBackgroundPermissions()
@@ -3052,12 +3054,19 @@ class MainActivity : Activity() {
         if (requestCode == 41 && castingTo != null) main.postDelayed({ askBackgroundPermissions() }, 500)
     }
 
+    /** Under the logo: "Transmitiendo a <TV>", plus one short line only when something is off. */
+    private fun updateCastLabel() {
+        val device = castingTo ?: return
+        val d = caster?.detail
+        castLabel.text = if (d == null) "Transmitiendo a $device" else "Transmitiendo a $device\n$d"
+        castLabel.visibility = View.VISIBLE
+    }
+
     /** While casting a channel, the phone says whether the TV is actually getting it. */
     private val castTicker = object : Runnable {
         override fun run() {
-            val device = castingTo ?: return
-            val d = caster?.detail
-            showStatus("Transmitiendo a $device\n" + (d ?: "Toca la pantalla y el botón de transmitir para detener."))
+            castingTo ?: return
+            updateCastLabel()
             main.postDelayed(this, 2000)
         }
     }
@@ -3066,6 +3075,7 @@ class MainActivity : Activity() {
         castingTo = null
         main.removeCallbacks(castTicker)
         castLogo.visibility = View.GONE
+        castLabel.visibility = View.GONE
         hideStatus()
         val w = vod
         if (w != null) {
@@ -3843,11 +3853,6 @@ class MainActivity : Activity() {
     private fun showStatus(text: String) {
         status.text = text
         status.translationY = if (vod == null) 0f else if (GLASS) -dp(120).toFloat() else -root.height * 0.22f
-        // casting: logo above, the message below it (they don't cover each other)
-        if (castingTo != null && castLogo.visibility == View.VISIBLE) {
-            castLogo.translationY = -dp(58).toFloat()
-            status.translationY = dp(62).toFloat()
-        }
         status.visibility = View.VISIBLE
     }
 
@@ -4080,7 +4085,16 @@ class MainActivity : Activity() {
             setPadding(dp(14), dp(10), dp(14), dp(10))
             clipToOutline = true
         }
-        (shutter as FrameLayout).addView(castLogo, FrameLayout.LayoutParams(dp(150), dp(84), Gravity.CENTER))
+        (shutter as FrameLayout).addView(castLogo, FrameLayout.LayoutParams(dp(150), dp(84), Gravity.CENTER).apply { bottomMargin = dp(34) })
+        castLabel = TextView(this).apply {
+            setTextColor(0xE6FFFFFF.toInt())
+            textSize = 14f
+            gravity = Gravity.CENTER
+            maxLines = 3
+            visibility = View.GONE
+            setPadding(dp(16), 0, dp(16), 0)
+        }
+        (shutter as FrameLayout).addView(castLabel, FrameLayout.LayoutParams(-1, -2, Gravity.CENTER).apply { topMargin = dp(84) })
 
         // Card of the channel that slides in while swiping
         card = LinearLayout(this).apply {

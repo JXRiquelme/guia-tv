@@ -60,17 +60,24 @@ object CastProxy {
 
     /** One line for the phone screen: is the channel converting, and is the TV fetching it? */
     fun status(): String? {
-        val a = address ?: return if (running) "Preparando el canal en el teléfono…" else null
+        val a = address ?: return if (running) "Preparando el canal…" else null
         val made = dir?.list()?.count { it.endsWith(".m4s") || it.endsWith(".ts") } ?: 0
         val waited = (System.currentTimeMillis() - readySince) / 1000
         return when {
             playlistHits == 0 && waited > 12 ->
                 "La TV no se ha conectado al teléfono ($a). Revisa que ambos estén en la misma red Wi-Fi (no la de invitados)."
-            playlistHits == 0 -> "Canal listo en el teléfono. Esperando que la TV lo pida…"
+            playlistHits == 0 -> "Esperando a la TV…"
             pieceHits == 0 && waited > 15 -> "La TV pidió la lista ($playlistHits veces) pero no los videos. Partes listas: $made."
-            else -> "La TV está recibiendo el canal: $pieceHits partes enviadas" + (if (session == null && lastError != null) " · ${lastError}" else "")
+            session == null && lastError != null -> "Reconectando el canal…"
+            else -> null
         }
     }
+
+    /** After the channel restarts on the phone (provider cut, stall), the TV must load this new address. */
+    var onNewAddress: ((String) -> Unit)? = null
+    @Volatile private var lastPieceAt = 0L
+    @Volatile private var ip: String? = null
+    @Volatile private var port = 0
 
     /** Starts (or switches to) [url]. [ready] gets the address for the TV once the first pieces exist, or null. */
     fun start(context: Context, url: String, title: String, ready: (String?) -> Unit) {
@@ -95,10 +102,14 @@ object CastProxy {
                 val s = synchronized(this) { server ?: ServerSocket(0).also { server = it; serve(it) } }
                 val ip = lanAddress(app)
                 if (ip == null) { fail(gen, ready, "El teléfono no está conectado a Wi-Fi."); return@Thread }
+                this.ip = ip
+                this.port = s.localPort
                 // switching channels: give the provider a moment to free the previous stream
                 if (switching) Thread.sleep(800)
                 if (gen != generation) return@Thread
                 runFfmpeg(gen, s.localPort, d)
+                lastPieceAt = System.currentTimeMillis()
+                startWatchdog(gen, app)
                 // wait for the playlist with at least two pieces (about 8 s)
                 val playlist = File(d, "live.m3u8")
                 val until = System.currentTimeMillis() + 25_000
@@ -107,6 +118,7 @@ object CastProxy {
                         val a = "http://$ip:${s.localPort}/hls/$gen/live.m3u8"
                         // earlier channels are no longer needed
                         base.listFiles()?.forEach { if (it.name != gen.toString()) it.deleteRecursively() }
+                        lastPieceAt = System.currentTimeMillis()
                         address = "$ip:${s.localPort}"
                         readySince = System.currentTimeMillis()
                         main.post { if (gen == generation) ready(a) }
@@ -174,6 +186,7 @@ object CastProxy {
         )
         session = FFmpegKit.executeWithArgumentsAsync(args) { s ->
             if (gen != generation || !running) return@executeWithArgumentsAsync
+            if (synchronized(cancelled) { cancelled.remove(s.sessionId) }) return@executeWithArgumentsAsync
             val log = s.allLogsAsString.orEmpty().trim().lines().lastOrNull { it.isNotBlank() }
             lastError = when {
                 log?.contains("aac", true) == true && log.contains("encoder", true) -> "Este teléfono no puede convertir el audio."
@@ -181,9 +194,65 @@ object CastProxy {
                 else -> "El canal se cortó."
             }
             session = null
-            // the provider dropped the stream: start again a moment later (the TV keeps the playlist)
-            main.postDelayed({ if (gen == generation && running) Thread { runFfmpeg(gen, port, d) }.start() }, 1500)
+            // the provider dropped the stream: start again a moment later in a fresh folder, and
+            // hand the TV the new address (continuing the old playlist left the TV frozen)
+            main.postDelayed({ if (gen == generation && running) Thread { restart(gen) }.start() }, 1500)
         }
+    }
+
+    @Volatile private var run = 0
+    @Volatile private var restarting = false
+    private val cancelled = HashSet<Long>()
+
+    /** Fresh conversion of the same channel (new folder); the TV is told to load it when ready. */
+    private fun restart(gen: Int) {
+        if (gen != generation || !running) return
+        synchronized(cancelled) { if (restarting) return; restarting = true }
+        try { restartNow(gen) } finally { restarting = false }
+    }
+
+    private fun restartNow(gen: Int) {
+        val base = dir?.parentFile ?: return
+        session?.let { s ->
+            synchronized(cancelled) { cancelled.add(s.sessionId) }
+            try { FFmpegKit.cancel(s.sessionId) } catch (_: Throwable) {}
+        }
+        session = null
+        synchronized(upstreams) { upstreams.toList().also { upstreams.clear() } }.forEach { try { it.disconnect() } catch (_: Throwable) {} }
+        Thread.sleep(600)
+        if (gen != generation || !running) return
+        val name = "$gen-${++run}"
+        val d = File(base, name).apply { deleteRecursively(); mkdirs() }
+        dir = d
+        lastPieceAt = System.currentTimeMillis()
+        runFfmpeg(gen, port, d)
+        val playlist = File(d, "live.m3u8")
+        val until = System.currentTimeMillis() + 25_000
+        while (System.currentTimeMillis() < until && gen == generation && running) {
+            if (playlist.exists() && playlist.readText().split("#EXTINF").size >= 3) {
+                base.listFiles()?.forEach { if (it.name != name) it.deleteRecursively() }
+                lastPieceAt = System.currentTimeMillis()
+                val a = "http://$ip:$port/hls/$name/live.m3u8"
+                main.post { if (gen == generation) onNewAddress?.invoke(a) }
+                return
+            }
+            Thread.sleep(300)
+        }
+    }
+
+    /** The provider sometimes keeps the connection open but stops sending: no new piece for 20 s → start again. */
+    private fun startWatchdog(gen: Int, app: Context) {
+        Thread {
+            while (gen == generation && running) {
+                Thread.sleep(5000)
+                val newest = dir?.listFiles()?.filter { it.name.endsWith(".m4s") }?.maxOfOrNull { it.lastModified() } ?: 0L
+                if (newest > lastPieceAt) lastPieceAt = newest
+                if (gen == generation && running && address != null && System.currentTimeMillis() - lastPieceAt > 20_000) {
+                    lastPieceAt = System.currentTimeMillis()
+                    restart(gen)
+                }
+            }
+        }.start()
     }
 
     // ------------------------------------------------------------------ tiny web server
