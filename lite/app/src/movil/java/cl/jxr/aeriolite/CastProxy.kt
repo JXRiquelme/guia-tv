@@ -52,6 +52,25 @@ object CastProxy {
     private var generation = 0
     var lastError: String? = null
         private set
+    @Volatile private var playlistHits = 0
+    @Volatile private var pieceHits = 0
+    @Volatile private var tvAddress: String? = null
+    @Volatile private var readySince = 0L
+    @Volatile private var address: String? = null
+
+    /** One line for the phone screen: is the channel converting, and is the TV fetching it? */
+    fun status(): String? {
+        val a = address ?: return if (running) "Preparando el canal en el teléfono…" else null
+        val made = dir?.list()?.count { it.endsWith(".m4s") || it.endsWith(".ts") } ?: 0
+        val waited = (System.currentTimeMillis() - readySince) / 1000
+        return when {
+            playlistHits == 0 && waited > 12 ->
+                "La TV no se ha conectado al teléfono ($a). Revisa que ambos estén en la misma red Wi-Fi (no la de invitados)."
+            playlistHits == 0 -> "Canal listo en el teléfono. Esperando que la TV lo pida…"
+            pieceHits == 0 && waited > 15 -> "La TV pidió la lista ($playlistHits veces) pero no los videos. Partes listas: $made."
+            else -> "La TV está recibiendo el canal: $pieceHits partes enviadas" + (if (session == null && lastError != null) " · ${lastError}" else "")
+        }
+    }
 
     /** Starts (or switches to) [url]. [ready] gets the address for the TV once the first pieces exist, or null. */
     fun start(context: Context, url: String, title: String, ready: (String?) -> Unit) {
@@ -61,6 +80,7 @@ object CastProxy {
         source = url
         running = true
         lastError = null
+        playlistHits = 0; pieceHits = 0; tvAddress = null; address = null
         val d = File(app.cacheDir, TAG_DIR).apply { deleteRecursively(); mkdirs() }
         dir = d
         try {
@@ -77,8 +97,10 @@ object CastProxy {
                 val until = System.currentTimeMillis() + 25_000
                 while (System.currentTimeMillis() < until && gen == generation) {
                     if (playlist.exists() && playlist.readText().split("#EXTINF").size >= 3) {
-                        val address = "http://$ip:${s.localPort}/hls/live.m3u8"
-                        main.post { if (gen == generation) ready(address) }
+                        val a = "http://$ip:${s.localPort}/hls/live.m3u8"
+                        address = "$ip:${s.localPort}"
+                        readySince = System.currentTimeMillis()
+                        main.post { if (gen == generation) ready(a) }
                         return@Thread
                     }
                     if (session == null && lastError != null) break
@@ -100,6 +122,7 @@ object CastProxy {
     fun stop(context: Context) {
         generation++
         stopWork()
+        address = null
         try { server?.close() } catch (_: Exception) {}
         server = null
         ProxyService.stop(context.applicationContext)
@@ -127,10 +150,12 @@ object CastProxy {
             "-c:a", "aac", "-b:a", "160k", "-ac", "2",
             "-f", "hls",
             "-hls_time", "4",
+            "-hls_segment_type", "fmp4",
+            "-hls_fmp4_init_filename", "init.mp4",
             "-hls_list_size", "8",
             "-hls_flags", "delete_segments+omit_endlist+discont_start+independent_segments",
             "-start_number", first,
-            "-hls_segment_filename", File(d, "seg%d.ts").absolutePath,
+            "-hls_segment_filename", File(d, "seg%d.m4s").absolutePath,
             File(d, "live.m3u8").absolutePath,
         )
         session = FFmpegKit.executeWithArgumentsAsync(args) { s ->
@@ -205,7 +230,12 @@ object CastProxy {
         val f = File(d, name)
         if (!f.exists()) { head(out, 404, "text/plain", 0); return }
         val bytes = f.readBytes()
-        val type = if (name.endsWith(".m3u8")) "application/vnd.apple.mpegurl" else "video/mp2t"
+        val type = when {
+            name.endsWith(".m3u8") -> "application/vnd.apple.mpegurl"
+            name.endsWith(".ts") -> "video/mp2t"
+            else -> "video/mp4"
+        }
+        if (name.endsWith(".m3u8")) playlistHits++ else pieceHits++
         head(out, 200, type, bytes.size.toLong())
         if (!headOnly) out.write(bytes)
         out.flush()

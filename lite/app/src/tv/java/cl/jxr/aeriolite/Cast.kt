@@ -22,6 +22,7 @@ class Caster(
     fun startScan(onRoutes: (List<CastRoute>) -> Unit): Boolean = false
     fun stopScan() {}
     val lastError: String? get() = null
+    val detail: String? get() = null
     fun warm() {}
     fun cool() {}
     fun castTo(target: CastRoute, media: CastMedia) {}

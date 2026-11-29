@@ -2936,10 +2936,23 @@ class MainActivity : Activity() {
         stopPlayback()
         showStatus("Transmitiendo a $device\nToca la pantalla y el botón de transmitir para detener.")
         showTopButtons()
+        main.removeCallbacks(castTicker)
+        main.postDelayed(castTicker, 1000)
+    }
+
+    /** While casting a channel, the phone says whether the TV is actually getting it. */
+    private val castTicker = object : Runnable {
+        override fun run() {
+            val device = castingTo ?: return
+            val d = caster?.detail
+            showStatus("Transmitiendo a $device\n" + (d ?: "Toca la pantalla y el botón de transmitir para detener."))
+            main.postDelayed(this, 2000)
+        }
     }
 
     private fun castEnded(lastPositionMs: Long) {
         castingTo = null
+        main.removeCallbacks(castTicker)
         hideStatus()
         val w = vod
         if (w != null) {

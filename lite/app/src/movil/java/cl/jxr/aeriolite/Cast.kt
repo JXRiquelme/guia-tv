@@ -125,6 +125,9 @@ class Caster(
         warmCallback = null
     }
 
+    /** Live casting: what the phone is doing for the TV (shown on the phone). */
+    val detail: String? get() = CastProxy.status()
+
     val casting: Boolean get() = cast()?.sessionManager?.currentCastSession?.isConnected == true
     val deviceName: String? get() = cast()?.sessionManager?.currentCastSession?.castDevice?.friendlyName
 
@@ -256,8 +259,8 @@ class Caster(
             .apply {
                 // the phone's HLS pieces are MPEG-TS (H.264/H.265 + AAC)
                 if (hls) {
-                    setHlsSegmentFormat(com.google.android.gms.cast.HlsSegmentFormat.TS)
-                    setHlsVideoSegmentFormat(com.google.android.gms.cast.HlsVideoSegmentFormat.MPEG2_TS)
+                    setHlsSegmentFormat(com.google.android.gms.cast.HlsSegmentFormat.FMP4)
+                    setHlsVideoSegmentFormat(com.google.android.gms.cast.HlsVideoSegmentFormat.FMP4)
                 }
             }
             .build()

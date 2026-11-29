@@ -35,7 +35,7 @@ jobs:
           mkdir -p ff && cd ff && unzip -q -o ../aeriotv-lite-movil.apk 'lib/*' || true
           ls lib/*/ | head -40
           for f in lib/arm64-v8a/libavcodec*.so; do echo "$f"; strings "$f" | grep -E -c "aac_coder" ; strings "$f" | grep -E -x "aac_latm|mp2|aac" | sort -u; done
-          for f in lib/arm64-v8a/libavformat*.so; do echo "$f"; strings "$f" | grep -E -c "hls_list_size|mpegts_service_id"; done
+          for f in lib/arm64-v8a/libavformat*.so; do echo "$f"; strings "$f" | grep -E -c "hls_list_size|mpegts_service_id"; echo fmp4:; strings "$f" | grep -E -c "hls_fmp4_init_filename|movflags"; done
       - uses: actions/upload-artifact@v4
         with:
           name: aeriotv-lite
