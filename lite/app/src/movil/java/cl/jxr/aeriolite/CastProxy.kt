@@ -240,14 +240,14 @@ object CastProxy {
         }
     }
 
-    /** The provider sometimes keeps the connection open but stops sending: no new piece for 20 s → start again. */
+    /** Last resort: no new piece for 30 s (reconnecting didn't help) → start the conversion again. */
     private fun startWatchdog(gen: Int, app: Context) {
         Thread {
             while (gen == generation && running) {
                 Thread.sleep(5000)
                 val newest = dir?.listFiles()?.filter { it.name.endsWith(".m4s") }?.maxOfOrNull { it.lastModified() } ?: 0L
                 if (newest > lastPieceAt) lastPieceAt = newest
-                if (gen == generation && running && address != null && System.currentTimeMillis() - lastPieceAt > 20_000) {
+                if (gen == generation && running && address != null && System.currentTimeMillis() - lastPieceAt > 30_000) {
                     lastPieceAt = System.currentTimeMillis()
                     restart(gen)
                 }
@@ -327,41 +327,63 @@ object CastProxy {
     }
 
     /** FFmpeg reads the channel here; the phone fetches it from the provider (https, redirects, user agent). */
-    private fun relay(out: OutputStream, gen: Int) {
-        var address = source ?: return
-        var conn: HttpURLConnection? = null
+    /** Opens the provider's stream (following its redirects); null if it doesn't answer. */
+    private fun openUpstream(gen: Int): HttpURLConnection? {
+        var address = source ?: return null
         for (hop in 0 until 6) {
+            if (gen != generation || !running) return null
             val c = URL(address).openConnection() as HttpURLConnection
             c.instanceFollowRedirects = false
-            c.connectTimeout = 15_000
-            c.readTimeout = 20_000
+            c.connectTimeout = 10_000
+            // the provider sometimes keeps the line open without sending: notice it within 8 s
+            c.readTimeout = 8_000
             c.setRequestProperty("User-Agent", Net.USER_AGENT)
             c.setRequestProperty("Connection", "close")
-            val code = c.responseCode
-            if (code !in 300..399) { conn = c; break }
-            val loc = c.getHeaderField("Location")
+            val code = try { c.responseCode } catch (e: Exception) { c.disconnect(); return null }
+            if (code in 200..299) return c
+            val loc = if (code in 300..399) c.getHeaderField("Location") else null
             c.disconnect()
-            if (loc == null) break
+            if (loc == null) return null
             address = URL(URL(address), loc).toString()
         }
-        val c = conn ?: return
-        if (gen != generation) { c.disconnect(); return }
-        upstreams.add(c)
-        try {
-            if (c.responseCode !in 200..299) { head(out, 502, "text/plain", 0); return }
-            head(out, 200, "video/mp2t", -1)
-            val buf = ByteArray(64 * 1024)
-            c.inputStream.use { input ->
-                // stops as soon as another channel (or the end of casting) takes over
-                while (running && gen == generation) {
-                    val n = input.read(buf)
-                    if (n < 0) break
-                    out.write(buf, 0, n)
-                }
+        return null
+    }
+
+    /**
+     * Feeds FFmpeg with the provider's stream. When the provider cuts or stalls, it reconnects and
+     * keeps feeding the same FFmpeg (it smooths over the jump), so the TV never sees the cut —
+     * the same way the phone's own player rides over these hiccups.
+     */
+    private fun relay(out: OutputStream, gen: Int) {
+        var headerSent = false
+        var failures = 0
+        val buf = ByteArray(64 * 1024)
+        while (running && gen == generation && failures < 12) {
+            val c = openUpstream(gen)
+            if (c == null) {
+                failures++
+                if (!headerSent && failures >= 3) { head(out, 502, "text/plain", 0); return }
+                Thread.sleep(700)
+                continue
             }
-        } finally {
-            upstreams.remove(c)
-            c.disconnect()
+            if (gen != generation) { c.disconnect(); return }
+            upstreams.add(c)
+            try {
+                if (!headerSent) { head(out, 200, "video/mp2t", -1); headerSent = true }
+                val input = c.inputStream
+                while (running && gen == generation) {
+                    val n = try { input.read(buf) } catch (e: java.io.IOException) { -1 }   // provider cut/stalled
+                    if (n < 0) break
+                    try { out.write(buf, 0, n) } catch (e: java.io.IOException) { return }   // FFmpeg is gone
+                    failures = 0
+                }
+            } finally {
+                upstreams.remove(c)
+                c.disconnect()
+            }
+            if (!running || gen != generation) return
+            failures++
+            Thread.sleep(300)
         }
     }
 
