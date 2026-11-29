@@ -21,6 +21,9 @@ class Caster(
     val deviceName: String? get() = null
     fun startScan(onRoutes: (List<CastRoute>) -> Unit): Boolean = false
     fun stopScan() {}
+    val lastError: String? get() = null
+    fun warm() {}
+    fun cool() {}
     fun castTo(target: CastRoute, media: CastMedia) {}
     fun send(media: CastMedia) {}
     fun stop() {}

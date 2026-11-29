@@ -347,7 +347,7 @@ class MainActivity : Activity() {
         if (isTv) {
             if (remoteReceiver == null) remoteReceiver = RemoteReceiver(this) { handleRemote(it) }
             remoteReceiver?.start()
-        }
+        } else caster?.warm()
         if (::cloud.isInitialized) cloud.startWatching()
         if (player != null) return
         val w = vod
@@ -424,6 +424,7 @@ class MainActivity : Activity() {
     override fun onStop() {
         super.onStop()
         remoteReceiver?.stop()
+        caster?.cool()
         saveVodProgress()
         cloud.flush()
         cloud.stopWatching()
@@ -2838,16 +2839,17 @@ class MainActivity : Activity() {
         var tvs: List<RemoteSender.Target> = emptyList()
         var cc: List<CastRoute> = emptyList()
         fun merged(): List<CastRoute> = tvs.map { CastRoute("${it.name} (app TVOD)", it) } + cc
+        var searching = "Buscando Chromecast o Google TV…"
         fun refresh() {
             castRoutes = merged()
             if (pickerLayer.visibility != View.VISIBLE) return
-            pickerOptions = if (castRoutes.isEmpty()) listOf("Buscando la TV… (abre TVOD en la TV)") else castRoutes.map { it.name }
+            pickerOptions = if (castRoutes.isEmpty()) listOf(searching) else castRoutes.map { it.name }
             (pickerList.layoutParams as LinearLayout.LayoutParams).height = pickerOptions.size * (dp(46) + 1)
             pickerList.requestLayout()
             pickerAdapter.notifyDataSetChanged()
         }
         castRoutes = emptyList()
-        showPicker("Transmitir a…", listOf("Buscando la TV… (abre TVOD en la TV)"), -1) { pick ->
+        showPicker("Transmitir a…", listOf(searching), -1) { pick ->
             val route = castRoutes.getOrNull(pick) ?: return@showPicker
             val target = route.handle as? RemoteSender.Target
             if (target != null) {
@@ -2860,7 +2862,19 @@ class MainActivity : Activity() {
         }
         remoteSender?.start { list -> tvs = list; refresh() }
         val started = c?.startScan { routes -> cc = routes; refresh() } ?: false
-        if (!started && remoteSender == null) {
+        if (!started) {
+            searching = if (c == null) "Google Cast no está disponible en este teléfono (servicios de Google Play)."
+                else "Google Cast no pudo iniciar: ${c.lastError ?: "error desconocido"}"
+            refresh()
+        }
+        // nothing after a while: say what to check instead of searching forever
+        main.postDelayed({
+            if (castRoutes.isEmpty() && pickerLayer.visibility == View.VISIBLE && started) {
+                searching = "No aparece ninguna TV. Revisa que la TV esté encendida y en la misma red Wi-Fi que el teléfono."
+                refresh()
+            }
+        }, 12_000)
+        if (!started && remoteSender == null && c == null) {
             closePicker()
             Toast.makeText(this, "La transmisión no está disponible en este equipo.", Toast.LENGTH_LONG).show()
         }

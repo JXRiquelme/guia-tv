@@ -101,8 +101,28 @@ class Caster(
                 castContext = it
             }
         } catch (e: Throwable) {
+            lastError = e.javaClass.simpleName + (e.message?.let { ": $it" } ?: "")
             null
         }
+    }
+
+    /** Why Google Cast could not start (shown in the cast menu). */
+    var lastError: String? = null
+        private set
+    private var warmCallback: MediaRouter.Callback? = null
+
+    /** While the app is open, keep Google Cast looking for TVs so the menu already knows them. */
+    fun warm() {
+        if (warmCallback != null) return
+        val selector = cast()?.mergedSelector ?: return
+        val cb = object : MediaRouter.Callback() {}
+        warmCallback = cb
+        try { router.addCallback(selector, cb, MediaRouter.CALLBACK_FLAG_REQUEST_DISCOVERY) } catch (e: Throwable) { warmCallback = null }
+    }
+
+    fun cool() {
+        warmCallback?.let { try { router.removeCallback(it) } catch (_: Throwable) {} }
+        warmCallback = null
     }
 
     val casting: Boolean get() = cast()?.sessionManager?.currentCastSession?.isConnected == true
