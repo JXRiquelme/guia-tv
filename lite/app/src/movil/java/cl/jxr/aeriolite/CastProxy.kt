@@ -81,7 +81,10 @@ object CastProxy {
         running = true
         lastError = null
         playlistHits = 0; pieceHits = 0; tvAddress = null; address = null
-        val d = File(app.cacheDir, TAG_DIR).apply { deleteRecursively(); mkdirs() }
+        // each channel gets its own folder: the TV keeps playing the previous one until the new one is ready
+        val base = File(app.cacheDir, TAG_DIR)
+        if (server == null) base.deleteRecursively()
+        val d = File(base, gen.toString()).apply { deleteRecursively(); mkdirs() }
         dir = d
         try {
             ProxyService.start(app, title)
@@ -97,7 +100,9 @@ object CastProxy {
                 val until = System.currentTimeMillis() + 25_000
                 while (System.currentTimeMillis() < until && gen == generation) {
                     if (playlist.exists() && playlist.readText().split("#EXTINF").size >= 3) {
-                        val a = "http://$ip:${s.localPort}/hls/live.m3u8"
+                        val a = "http://$ip:${s.localPort}/hls/$gen/live.m3u8"
+                        // earlier channels are no longer needed
+                        base.listFiles()?.forEach { if (it.name != gen.toString()) it.deleteRecursively() }
                         address = "$ip:${s.localPort}"
                         readySince = System.currentTimeMillis()
                         main.post { if (gen == generation) ready(a) }
@@ -225,17 +230,19 @@ object CastProxy {
     }
 
     private fun file(out: OutputStream, name: String, headOnly: Boolean) {
-        val d = dir
-        if (d == null || name.contains("/") || name.contains("..")) { head(out, 404, "text/plain", 0); return }
-        val f = File(d, name)
+        val d = dir?.parentFile
+        val folder = name.substringBefore('/')
+        val file = name.substringAfter('/', "")
+        if (d == null || file.isEmpty() || file.contains("/") || file.contains("..") || folder.contains("..")) { head(out, 404, "text/plain", 0); return }
+        val f = File(File(d, folder), file)
         if (!f.exists()) { head(out, 404, "text/plain", 0); return }
         val bytes = f.readBytes()
         val type = when {
-            name.endsWith(".m3u8") -> "application/vnd.apple.mpegurl"
-            name.endsWith(".ts") -> "video/mp2t"
+            file.endsWith(".m3u8") -> "application/vnd.apple.mpegurl"
+            file.endsWith(".ts") -> "video/mp2t"
             else -> "video/mp4"
         }
-        if (name.endsWith(".m3u8")) playlistHits++ else pieceHits++
+        if (file.endsWith(".m3u8")) playlistHits++ else pieceHits++
         head(out, 200, type, bytes.size.toLong())
         if (!headOnly) out.write(bytes)
         out.flush()

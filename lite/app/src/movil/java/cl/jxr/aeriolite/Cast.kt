@@ -190,6 +190,10 @@ class Caster(
     private fun load(session: CastSession, m: CastMedia) {
         val token = ++loadToken
         if (m.live) {
+            // switching channels: what the TV is showing now may stop while the next one gets ready;
+            // that is not an error that should end the casting
+            statusCallback?.let { (c, cb) -> c.unregisterCallback(cb) }
+            statusCallback = null
             // live channels go through the phone: video copied, sound converted (CastProxy)
             CastProxy.start(context, m.url, m.title) { address ->
                 if (token != loadToken) return@start
