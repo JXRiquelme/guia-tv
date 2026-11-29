@@ -58,6 +58,7 @@ class EpgView(context: Context, private val host: Host) : View(context) {
     private val bgPaint = Paint().apply { color = if (glass) Color.TRANSPARENT else 0xFF000000.toInt() }
     private val cellPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = if (glass) 0x1FFFFFFF else 0xFF17181B.toInt() }
     private val nowCellPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = if (glass) 0x33FFFFFF else 0xFF26282D.toInt() }
+    private val logoPaint = Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG)
     private val selPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = if (glass) 0x66FFFFFF else 0xFF55585F.toInt() }
     private val chanPaint = Paint().apply { color = if (glass) 0x14FFFFFF else 0xFF0E0F11.toInt() }
     private val chanSelPaint = Paint().apply { color = if (glass) 0x38FFFFFF else 0xFF34363C.toInt() }
@@ -144,10 +145,17 @@ class EpgView(context: Context, private val host: Host) : View(context) {
             canvas.drawText(ch.number.toString(), dp(8f), top + rowH / 2 + dp(5f), numPaint)
             var nameX = dp(40f)
             host.logo(ch.logo)?.let { bmp ->
-                val lh = rowH - dp(18f)
-                val lw = min(dp(52f), lh * bmp.width / max(1, bmp.height))
-                rect.set(nameX, top + (rowH - gap - lh) / 2, nameX + lw, top + (rowH - gap + lh) / 2)
-                canvas.drawBitmap(bmp, null, rect, null)
+                // every logo in the same box, kept in proportion: wide ones fill the width,
+                // square ones the height (centred) — never stretched
+                val boxW = dp(52f)
+                val boxH = rowH - dp(18f)
+                val scale = min(boxW / max(1, bmp.width), boxH / max(1, bmp.height))
+                val lw = bmp.width * scale
+                val lh = bmp.height * scale
+                val cx = nameX + boxW / 2
+                val cy = top + (rowH - gap) / 2
+                rect.set(cx - lw / 2, cy - lh / 2, cx + lw / 2, cy + lh / 2)
+                canvas.drawBitmap(bmp, null, rect, logoPaint)
                 nameX += dp(58f)
             }
             val name = TextUtils.ellipsize(ch.name, namePaint, chanW - nameX - dp(8f), TextUtils.TruncateAt.END)
