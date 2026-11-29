@@ -62,6 +62,7 @@ struct RootView: View {
             }
         }
         .preferredColorScheme(.dark)
+        .tint(accentLight)
         .statusBarHidden(true)
         .persistentSystemOverlays(.hidden)
         .sheet(isPresented: $m.showSettings) { SettingsView().environmentObject(m) }
@@ -306,6 +307,7 @@ struct GuideView: View {
         .padding(24)
         .background(Color(red: 0.05, green: 0.055, blue: 0.065).ignoresSafeArea())
         .preferredColorScheme(.dark)
+        .tint(accentLight)
     }
 
     func x(_ d: Date, _ w: CGFloat) -> CGFloat { CGFloat(d.timeIntervalSince(windowStart) / span) * w }
