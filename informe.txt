@@ -1,10 +1,10 @@
-Actualizado: 2026-11-28 20:01 UTC
+Actualizado: 2026-11-29 07:27 UTC
 
-fuente cl: 1819 programas usados
-fuente srv: 5667 programas usados
-fuente ar: 291 programas usados
+fuente cl: 3178 programas usados
+fuente srv: 6218 programas usados
+fuente ar: 492 programas usados
 fuente dtv: 0 programas usados
-fuente es: 166 programas usados
+fuente es: 571 programas usados
 canal13          cl / Canal.13.de.Chile.cl (ajuste +0 min)
 t13              srv / C13T13 (ajuste +0 min)
 13c              srv / C13CABH (ajuste +0 min)
@@ -56,9 +56,9 @@ dsports          srv / SPOARHD (ajuste +0 min)
 dsports2         srv / SPO2HD (ajuste +0 min)
 dsportsplus      srv / SPOPLH (ajuste +0 min)
 dazn1            es / DAZN.1.es (ajuste +0 min)
-dazn2            srv / DAZN2HD (ajuste +0 min)
+dazn2            es / DAZN.2.es (ajuste +0 min)
 dazn3            es / DAZN.3.es (ajuste +0 min)
-dazn4            sin guía
+dazn4            es / DAZN.4.es (ajuste +0 min)
 daznlaliga1      es / DAZN.LaLiga.es (ajuste +0 min)
 daznlaliga2      es / DAZN.LaLiga.2.es (ajuste +0 min)
 laligatv         srv / MOLIGA (ajuste +0 min)
