@@ -54,6 +54,7 @@ import android.widget.ProgressBar
 import android.widget.SeekBar
 import android.widget.TextView
 import android.widget.Toast
+import org.json.JSONObject
 import androidx.media3.common.C
 import androidx.media3.common.Format
 import androidx.media3.common.TrackSelectionOverride
@@ -207,6 +208,9 @@ class MainActivity : Activity() {
     private val isTv by lazy { BuildConfig.TV || packageManager.hasSystemFeature(PackageManager.FEATURE_LEANBACK) }
     private var castingTo: String? = null
     private var castRoutes: List<CastRoute> = emptyList()
+    /** Phone: finds TVs with TVOD open (to send them what is playing). TV: listens for them. */
+    private val remoteSender: RemoteSender? by lazy { if (isTv) null else RemoteSender(this) }
+    private var remoteReceiver: RemoteReceiver? = null
     private val caster: Caster? by lazy {
         if (isTv || !Caster.playServicesAvailable(this)) null
         else Caster(this, ::castStarted, ::castEnded) { msg -> Toast.makeText(this, msg, Toast.LENGTH_LONG).show() }
@@ -340,6 +344,10 @@ class MainActivity : Activity() {
 
     override fun onStart() {
         super.onStart()
+        if (isTv) {
+            if (remoteReceiver == null) remoteReceiver = RemoteReceiver(this) { handleRemote(it) }
+            remoteReceiver?.start()
+        }
         if (::cloud.isInitialized) cloud.startWatching()
         if (player != null) return
         val w = vod
@@ -415,6 +423,7 @@ class MainActivity : Activity() {
 
     override fun onStop() {
         super.onStop()
+        remoteReceiver?.stop()
         saveVodProgress()
         cloud.flush()
         cloud.stopWatching()
@@ -1165,7 +1174,7 @@ class MainActivity : Activity() {
             portraitOption.text = label.replace("Opción", "Op.").substringBefore(" (")
             portraitOption.visibility = View.VISIBLE
         }
-        portraitCast.visibility = if (caster != null) View.VISIBLE else View.GONE
+        portraitCast.visibility = if (caster != null || remoteSender != null) View.VISIBLE else View.GONE
         portraitPip.visibility = if (pipAllowed && castingTo == null) View.VISIBLE else View.GONE
         portraitGuide.setColorFilter(if (guideCollapsed) Color.WHITE else ACCENT)
         markTabs(portraitTabViews, TAB_LIVE)
@@ -2816,32 +2825,94 @@ class MainActivity : Activity() {
     }
 
     private fun castMenu() {
-        val c = caster ?: return
+        val c = caster
         val name = castingTo
-        if (name != null) {
+        if (c != null && name != null) {
             showPicker("Transmitiendo a $name", listOf("Dejar de transmitir", "Seguir transmitiendo"), -1) { pick ->
                 if (pick == 0) c.stop()
             }
             return
         }
-        castRoutes = emptyList()
-        showPicker("Transmitir a…", listOf("Buscando Chromecast y Google TV…"), -1) { pick ->
-            val route = castRoutes.getOrNull(pick) ?: return@showPicker
-            val media = castMedia() ?: return@showPicker
-            c.castTo(route, media)
-            Toast.makeText(this, "Conectando con ${route.name}…", Toast.LENGTH_SHORT).show()
-        }
-        val started = c.startScan { routes ->
-            castRoutes = routes
-            if (pickerLayer.visibility != View.VISIBLE) return@startScan
-            pickerOptions = if (routes.isEmpty()) listOf("Buscando Chromecast y Google TV…") else routes.map { it.name }
+        // TVs with TVOD open come first: they play every channel with their own player.
+        // Chromecast's own receiver only plays some formats.
+        var tvs: List<RemoteSender.Target> = emptyList()
+        var cc: List<CastRoute> = emptyList()
+        fun merged(): List<CastRoute> = tvs.map { CastRoute("${it.name} (app TVOD)", it) } + cc
+        fun refresh() {
+            castRoutes = merged()
+            if (pickerLayer.visibility != View.VISIBLE) return
+            pickerOptions = if (castRoutes.isEmpty()) listOf("Buscando la TV… (abre TVOD en la TV)") else castRoutes.map { it.name }
             (pickerList.layoutParams as LinearLayout.LayoutParams).height = pickerOptions.size * (dp(46) + 1)
             pickerList.requestLayout()
             pickerAdapter.notifyDataSetChanged()
         }
-        if (!started) {
+        castRoutes = emptyList()
+        showPicker("Transmitir a…", listOf("Buscando la TV… (abre TVOD en la TV)"), -1) { pick ->
+            val route = castRoutes.getOrNull(pick) ?: return@showPicker
+            val target = route.handle as? RemoteSender.Target
+            if (target != null) {
+                sendToTv(target)
+                return@showPicker
+            }
+            val media = castMedia() ?: return@showPicker
+            c?.castTo(route, media)
+            Toast.makeText(this, "Conectando con ${route.name}…", Toast.LENGTH_SHORT).show()
+        }
+        remoteSender?.start { list -> tvs = list; refresh() }
+        val started = c?.startScan { routes -> cc = routes; refresh() } ?: false
+        if (!started && remoteSender == null) {
             closePicker()
             Toast.makeText(this, "La transmisión no está disponible en este equipo.", Toast.LENGTH_LONG).show()
+        }
+    }
+
+    /** Phone: the TV app plays what is on here (same channel and option, or the movie at the same minute). */
+    private fun sendToTv(t: RemoteSender.Target) {
+        val sender = remoteSender ?: return
+        val w = vod
+        val cmd = if (w != null) {
+            val copy = w.copy(position = player?.currentPosition ?: w.position, duration = player?.duration?.takeIf { it > 0 } ?: w.duration)
+            JSONObject().put("type", "vod").put("watch", copy.toJson())
+        } else {
+            val ch = channels.getOrNull(current) ?: return
+            JSONObject().put("type", "live").put("name", ch.name).put("option", altIndex(ch))
+        }
+        Toast.makeText(this, "Enviando a ${t.name}…", Toast.LENGTH_SHORT).show()
+        sender.send(t, cmd) { ok ->
+            if (ok) {
+                if (vod != null) saveVodProgress()
+                stopPlayback()
+                showStatus("Reproduciendo en ${t.name}\nToca un canal para volver a verlo aquí.")
+            } else {
+                Toast.makeText(this, "La TV no respondió. Revisa que TVOD esté abierto en la TV y en la misma red Wi-Fi.", Toast.LENGTH_LONG).show()
+            }
+        }
+    }
+
+    /** TV: a phone asked to play something here. */
+    private fun handleRemote(cmd: JSONObject) {
+        when (cmd.optString("type")) {
+            "live" -> {
+                val name = cmd.optString("name")
+                val i = channels.indexOfFirst { it.name == name }
+                if (i < 0) { Toast.makeText(this, "Este canal no está en la lista de la TV: $name", Toast.LENGTH_LONG).show(); return }
+                if (cmd.has("option")) prefs.edit().putInt("alt_$name", cmd.optInt("option")).apply()
+                hidePanel()
+                if (browser.visibility == View.VISIBLE) { hideKeyboard(); browser.visibility = View.GONE }
+                if (vod != null) { saveVodProgress(); vod = null; hideVodBar() }
+                play(i)
+                Toast.makeText(this, "Desde el teléfono: $name", Toast.LENGTH_SHORT).show()
+            }
+            "vod" -> {
+                val o = cmd.optJSONObject("watch") ?: return
+                val w = Watch.fromJson(o)
+                if (w.id.isEmpty()) return
+                // keep the phone's minute so the TV starts right there
+                history.update(Watch.fromJson(o), w.position, w.duration)
+                hidePanel()
+                playVod(w)
+                Toast.makeText(this, "Desde el teléfono: ${w.title}", Toast.LENGTH_SHORT).show()
+            }
         }
     }
 
@@ -3004,6 +3075,7 @@ class MainActivity : Activity() {
     private fun closePicker(restoreFocus: Boolean = true) {
         if (pickerLayer.visibility != View.VISIBLE) return
         if (castingTo == null) caster?.stopScan()
+        remoteSender?.stop()
         pickerAction = null
         pickerLayer.animate().cancel()
         pickerLayer.animate().alpha(0f).setDuration(160).withEndAction {
@@ -3501,7 +3573,7 @@ class MainActivity : Activity() {
         } else (topButtons.layoutParams as FrameLayout.LayoutParams).let {
             if (it.topMargin != dp(SIDE_TOP)) { it.topMargin = dp(SIDE_TOP); topButtons.layoutParams = it }
         }
-        castButton.visibility = if (caster != null && !locked) View.VISIBLE else View.GONE
+        castButton.visibility = if ((caster != null || remoteSender != null) && !locked) View.VISIBLE else View.GONE
         pipButton.visibility = if (pipAllowed && castingTo == null && !locked) View.VISIBLE else View.GONE
         infoButton.visibility = if (castingTo == null && !locked) View.VISIBLE else View.GONE
         lockButton.visibility = View.VISIBLE
