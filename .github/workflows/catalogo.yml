@@ -1,0 +1,67 @@
+name: Buscar canales en el proveedor
+
+# Busca canales por nombre en la lista completa del proveedor. El resultado sale cifrado
+# (solo lo puede abrir quien tiene la llave privada) porque incluye enlaces de reproducción.
+on:
+  workflow_dispatch:
+    inputs:
+      buscar:
+        description: "Expresión (grep -iE) con los nombres a buscar"
+        required: true
+      cert:
+        description: "Certificado PEM para cifrar el resultado"
+        required: true
+
+permissions:
+  contents: write
+
+jobs:
+  buscar:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Buscar y cifrar
+        env:
+          SRC: ${{ secrets.SERVER_XMLTV_URL }}
+          BUSCAR: ${{ inputs.buscar }}
+          CERT: ${{ inputs.cert }}
+        run: |
+          set -e
+          python3 - <<'PY'
+          import os, urllib.parse, urllib.request, json, re, ssl
+          src = os.environ["SRC"]
+          u = urllib.parse.urlparse(src)
+          q = dict(urllib.parse.parse_qsl(u.query))
+          base = f"{u.scheme}://{u.netloc}"
+          ctx = ssl.create_default_context(); ctx.check_hostname = False; ctx.verify_mode = ssl.CERT_NONE
+          def get(url):
+              req = urllib.request.Request(url, headers={"User-Agent": "VLC/3.0.20 LibVLC/3.0.20"})
+              return urllib.request.urlopen(req, timeout=120, context=ctx).read()
+          auth = urllib.parse.urlencode({"username": q.get("username",""), "password": q.get("password","")})
+          pat = re.compile(os.environ["BUSCAR"], re.I)
+          out = []
+          try:
+              cats = {c["category_id"]: c["category_name"] for c in json.loads(get(f"{base}/player_api.php?{auth}&action=get_live_categories"))}
+              streams = json.loads(get(f"{base}/player_api.php?{auth}&action=get_live_streams"))
+              for s in streams:
+                  if pat.search(s.get("name","")):
+                      out.append(f"API\t{s.get('stream_id')}\t{s.get('name')}\t{cats.get(s.get('category_id'),'')}\t{s.get('epg_channel_id') or ''}")
+          except Exception as e:
+              out.append(f"API error {type(e).__name__}")
+          try:
+              m3u = get(f"{base}/get.php?{auth}&type=m3u_plus&output=ts").decode("utf-8","replace").splitlines()
+              for i, line in enumerate(m3u):
+                  if line.startswith("#EXTINF") and pat.search(line.split(",")[-1]):
+                      out.append("M3U\t" + line + "\n" + (m3u[i+1] if i+1 < len(m3u) else ""))
+          except Exception as e:
+              out.append(f"M3U error {type(e).__name__}")
+          open("resultado.txt","w").write("\n".join(out) + "\n")
+          print("coincidencias:", len(out))
+          PY
+          printf '%s\n' "$CERT" > cert.pem
+          openssl cms -encrypt -binary -aes256 -in resultado.txt -out catalogo.enc -outform DER cert.pem
+          rm resultado.txt
+      - name: Subir resultado cifrado
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: win-pruebas
+          files: catalogo.enc
