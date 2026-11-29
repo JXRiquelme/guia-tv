@@ -31,6 +31,8 @@ class EpgView(context: Context, private val host: Host) : View(context) {
     interface Host {
         fun programs(channel: Channel): List<Program>?
         fun logo(url: String): Bitmap?
+        /** The logo could not be downloaded (show the name instead). */
+        fun logoFailed(url: String): Boolean = false
         fun onSelected(channel: Channel, program: Program?)
         fun onPlay(channel: Channel)
 
@@ -46,9 +48,12 @@ class EpgView(context: Context, private val host: Host) : View(context) {
 
     /** Narrower channel column (phone held upright). */
     fun setCompact(compact: Boolean) {
-        val w = dp(if (compact) 150f else 210f)
+        this.compact = compact
+        // upright: number + logo only (the name shows only when a channel has no logo)
+        val w = dp(if (compact) 128f else 210f)
         if (w != chanW) { chanW = w; invalidate() }
     }
+    private var compact = false
     private val pxPerMin = dp(4.4f)
     private val gap = dp(2f)
     private val radius = dp(6f)
@@ -144,7 +149,26 @@ class EpgView(context: Context, private val host: Host) : View(context) {
             canvas.drawRect(0f, top, chanW - gap, top + rowH - gap, if (r == row) chanSelPaint else chanPaint)
             canvas.drawText(ch.number.toString(), dp(8f), top + rowH / 2 + dp(5f), numPaint)
             var nameX = dp(40f)
-            host.logo(ch.logo)?.let { bmp ->
+            val bmpLogo = host.logo(ch.logo)
+            if (compact) {
+                if (bmpLogo == null && ch.logo.isNotEmpty() && !host.logoFailed(ch.logo)) {
+                    // logo still loading: leave the space empty
+                } else if (bmpLogo == null) {
+                    val nm = TextUtils.ellipsize(ch.name, namePaint, chanW - nameX - dp(6f), TextUtils.TruncateAt.END)
+                    canvas.drawText(nm, 0, nm.length, nameX, top + rowH / 2 + dp(5f), namePaint)
+                } else {
+                    val boxW = chanW - nameX - dp(8f)
+                    val boxH = rowH - dp(16f)
+                    val scale = min(boxW / max(1, bmpLogo.width), boxH / max(1, bmpLogo.height))
+                    val lw = bmpLogo.width * scale
+                    val lh = bmpLogo.height * scale
+                    val cx = nameX + boxW / 2
+                    val cy = top + (rowH - gap) / 2
+                    rect.set(cx - lw / 2, cy - lh / 2, cx + lw / 2, cy + lh / 2)
+                    canvas.drawBitmap(bmpLogo, null, rect, logoPaint)
+                }
+            } else {
+            bmpLogo?.let { bmp ->
                 // every logo in the same box, kept in proportion: wide ones fill the width,
                 // square ones the height (centred) — never stretched
                 val boxW = dp(52f)
@@ -160,6 +184,7 @@ class EpgView(context: Context, private val host: Host) : View(context) {
             }
             val name = TextUtils.ellipsize(ch.name, namePaint, chanW - nameX - dp(8f), TextUtils.TruncateAt.END)
             canvas.drawText(name, 0, name.length, nameX, top + rowH / 2 + dp(5f), namePaint)
+            }
 
             // programs
             canvas.save()

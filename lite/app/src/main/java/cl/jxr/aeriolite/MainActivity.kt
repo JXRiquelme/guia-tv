@@ -3687,6 +3687,7 @@ class MainActivity : Activity() {
     private val epgHost = object : EpgView.Host {
         override fun programs(channel: Channel) = guide[channel.tvgId]
         override fun logo(url: String) = logos.bitmap(url) { if (::epgView.isInitialized) epgView.invalidate() }
+        override fun logoFailed(url: String) = logos.hasFailed(url)
 
         override fun onSelected(channel: Channel, program: Program?) {
             epgChannel.text = "${channel.number}   ${channel.name}"

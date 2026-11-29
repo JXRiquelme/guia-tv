@@ -70,6 +70,8 @@ class Logos(context: Context) {
 
     private val pending = HashSet<String>()
 
+    fun hasFailed(url: String) = url in failed
+
     private fun fetch(url: String): Bitmap? {
         val file = File(dir, md5(url))
         if (!file.exists() || file.length() == 0L) Net.download(url, file)

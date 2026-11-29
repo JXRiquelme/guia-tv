@@ -128,7 +128,7 @@ object Playlist {
                         number = out.size + 1,
                         name = name,
                         tvgId = attrs["tvg-id"].orEmpty(),
-                        logo = attrs["tvg-logo"].orEmpty(),
+                        logo = attrs["tvg-logo"].orEmpty().ifEmpty { fallbackLogo(name) },
                         url = line,
                     )
                 )
@@ -225,4 +225,15 @@ object Guide {
         if (idx >= 0) return list[idx] to list.getOrNull(idx + 1)
         return null to list.firstOrNull { it.start > now }
     }
+}
+
+/** Logos for channels whose list entry has none (looked up by name). */
+private val FALLBACK_LOGOS = listOf(
+    "universal cinema" to "https://raw.githubusercontent.com/tv-logo/tv-logos/main/countries/world-latin-america/universal-cinema-lam.png",
+    "universal comedy" to "https://raw.githubusercontent.com/tv-logo/tv-logos/main/countries/world-latin-america/universal-comedy-lam.png",
+)
+
+internal fun fallbackLogo(name: String): String {
+    val n = name.lowercase()
+    return FALLBACK_LOGOS.firstOrNull { n.contains(it.first) }?.second.orEmpty()
 }
