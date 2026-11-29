@@ -20,8 +20,8 @@ android {
         applicationId = "cl.jxr.aeriolite"
         minSdk = 21
         targetSdk = 35
-        versionCode = 72
-        versionName = "1.68"
+        versionCode = 73
+        versionName = "1.69"
         // ARM only (phones and Android TV boxes): keeps the FFmpeg part small
         ndk { abiFilters += listOf("armeabi-v7a", "arm64-v8a") }
         buildConfigField("String", "SUPABASE_URL", cloudValue("supabase_url"))
@@ -83,6 +83,8 @@ dependencies {
     implementation("androidx.media3:media3-exoplayer:$media3")
     implementation("androidx.media3:media3-exoplayer-hls:$media3")
     implementation("androidx.media3:media3-datasource:$media3")
+    // phones: removes interlacing combs on 1080i channels (GL effect)
+    "movilImplementation"("androidx.media3:media3-effect:$media3")
     // FFmpeg audio decoders (AC-3, E-AC-3, MP2, DTS…) for channels without sound
     implementation("org.jellyfin.media3:media3-ffmpeg-decoder:1.5.0+1")
     // "Iniciar sesión con Google" (account chooser of the device) for the cloud sync

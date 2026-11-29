@@ -641,6 +641,8 @@ class MainActivity : Activity() {
             .setMediaSourceFactory(DefaultMediaSourceFactory(http, FastSeekExtractors(extractors)).setLoadErrorHandlingPolicy(retries))
             .setLoadControl(load)
             .build()
+        // phones: smooth out the combs of interlaced (1080i) channels; the TV player is untouched
+        if (!isTv) Deinterlace.attach(p, this, prefs.getInt("deint", 0))
         val sv = surface
         if (sv is SurfaceView) p.setVideoSurfaceView(sv) else p.setVideoTextureView(sv as TextureView)
         applyLanguages(p)
@@ -715,6 +717,7 @@ class MainActivity : Activity() {
         saveVodProgress()
         if (vod != null) shutter.visibility = View.VISIBLE
         vod = null
+        Deinterlace.live = true
         resumeNote = null
         hideVodBar()
         subtitleText.visibility = View.GONE
@@ -1754,6 +1757,7 @@ class MainActivity : Activity() {
         panel.visibility = View.GONE
         hideInfo.run()
         vod = w
+        Deinterlace.live = false
         recoverAttempts = 0
         if (castingTo != null) {
             castMedia()?.let { caster?.send(it) }
@@ -3020,10 +3024,15 @@ class MainActivity : Activity() {
             "Cambiar dirección de la lista",
             google,
             "Diagnóstico (datos técnicos en pantalla):  ${if (statsOn) "Activado" else "Desactivado"}",
-        ), -1) { pick ->
+        ) + (if (isTv) emptyList() else listOf("Quitar rayas en movimiento (entrelazado):  ${deintNames[prefs.getInt("deint", 0)]}")), -1) { pick ->
             when (pick) {
                 4 -> openGoogleAccount()
                 5 -> toggleStats()
+                6 -> showPicker("Quitar rayas en movimiento", deintNames.toList(), prefs.getInt("deint", 0)) { d ->
+                    prefs.edit().putInt("deint", d).apply()
+                    reopenPlayer()
+                    openSettings()
+                }
                 0 -> showPicker("Idioma del audio", audioChoices.map { it.second }, audioChoices.indexOfFirst { it.first == audioPref() }) { a ->
                     prefs.edit().putString("audio_lang", audioChoices[a].first).apply()
                     player?.let(::applyLanguages)
@@ -3038,6 +3047,18 @@ class MainActivity : Activity() {
                 3 -> { hidePanel(); browser.visibility = View.GONE; showSetup(null) }
             }
         }
+    }
+
+    private val deintNames = arrayOf("Automático (canales en vivo)", "Siempre", "Nunca")
+
+    /** Rebuilds the player so a video setting takes effect on what is playing. */
+    private fun reopenPlayer() {
+        if (player == null || castingTo != null) return
+        val w = vod
+        if (w != null) saveVodProgress()
+        releasePlayer()
+        val again = vod
+        if (again != null) playVod(again) else if (channels.isNotEmpty()) play(current)
     }
 
     /** Google account: Seguir viendo, Ver más tarde, historial y opciones de canales en todos los equipos. */
