@@ -147,6 +147,7 @@ class MainActivity : Activity() {
     /** SurfaceView on TV (cheapest); TextureView on phones so it can be blurred behind the glass. */
     private lateinit var surface: View
     private lateinit var shutter: View
+    private lateinit var castLogo: ImageView
     private lateinit var status: TextView
     private lateinit var info: LinearLayout
     private lateinit var infoLogo: ImageView
@@ -349,6 +350,8 @@ class MainActivity : Activity() {
             remoteReceiver?.start()
         } else caster?.warm()
         if (::cloud.isInitialized) cloud.startWatching()
+        // back from another app while casting: the TV keeps going, nothing to restart here
+        if (castingTo != null) { showCastCard(); return }
         if (player != null) return
         val w = vod
         when {
@@ -726,6 +729,7 @@ class MainActivity : Activity() {
         recoverAttempts = 0
         if (castingTo != null) {
             castMedia()?.let { caster?.send(it) }
+            showCastCard()
             showInfo(false)
             return
         }
@@ -1761,6 +1765,7 @@ class MainActivity : Activity() {
         recoverAttempts = 0
         if (castingTo != null) {
             castMedia()?.let { caster?.send(it) }
+            showCastCard()
             showVodBar()
             return
         }
@@ -2940,8 +2945,42 @@ class MainActivity : Activity() {
         stopPlayback()
         showStatus("Transmitiendo a $device\nToca la pantalla y el botón de transmitir para detener.")
         showTopButtons()
+        showCastCard()
+        askBackgroundPermissions()
         main.removeCallbacks(castTicker)
         main.postDelayed(castTicker, 1000)
+    }
+
+    /** Casting: black area with the logo of what the TV is showing (no frozen frame). */
+    private fun showCastCard() {
+        if (castingTo == null) return
+        val image = vod?.poster ?: channels.getOrNull(current)?.logo.orEmpty()
+        logos.load(image, castLogo)
+        castLogo.visibility = View.VISIBLE
+        shutter.visibility = View.VISIBLE
+    }
+
+    /** Casting keeps going with the app in the background: notifications on, battery limits off. */
+    private fun askBackgroundPermissions() {
+        try {
+            if (Build.VERSION.SDK_INT >= 33 &&
+                checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+                requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), 41)
+                return
+            }
+            val pm = getSystemService(Context.POWER_SERVICE) as android.os.PowerManager
+            if (Build.VERSION.SDK_INT >= 23 && !pm.isIgnoringBatteryOptimizations(packageName) && !prefs.getBoolean("asked_battery", false)) {
+                prefs.edit().putBoolean("asked_battery", true).apply()
+                @Suppress("BatteryLife")
+                startActivity(android.content.Intent(android.provider.Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, android.net.Uri.parse("package:$packageName")))
+            }
+        } catch (_: Exception) {
+        }
+    }
+
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == 41 && castingTo != null) main.postDelayed({ askBackgroundPermissions() }, 500)
     }
 
     /** While casting a channel, the phone says whether the TV is actually getting it. */
@@ -2957,6 +2996,7 @@ class MainActivity : Activity() {
     private fun castEnded(lastPositionMs: Long) {
         castingTo = null
         main.removeCallbacks(castTicker)
+        castLogo.visibility = View.GONE
         hideStatus()
         val w = vod
         if (w != null) {
@@ -3951,8 +3991,11 @@ class MainActivity : Activity() {
         }
         surface = if (GLASS) TextureView(this) else SurfaceView(this)
         root.addView(surface, FrameLayout.LayoutParams(-1, -1, Gravity.CENTER))
-        shutter = View(this).apply { setBackgroundColor(Color.BLACK); visibility = View.GONE }
+        shutter = FrameLayout(this).apply { setBackgroundColor(Color.BLACK); visibility = View.GONE }
         root.addView(shutter, FrameLayout.LayoutParams(-1, -1))
+        // while casting: the channel's logo instead of a frozen picture
+        castLogo = ImageView(this).apply { scaleType = ImageView.ScaleType.FIT_CENTER; visibility = View.GONE }
+        (shutter as FrameLayout).addView(castLogo, FrameLayout.LayoutParams(dp(180), dp(110), Gravity.CENTER).apply { bottomMargin = dp(40) })
 
         // Card of the channel that slides in while swiping
         card = LinearLayout(this).apply {

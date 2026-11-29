@@ -29,6 +29,18 @@ class LiteCastOptions : OptionsProvider {
     override fun getCastOptions(context: Context): CastOptions =
         CastOptions.Builder()
             .setReceiverApplicationId(CastMediaControlIntent.DEFAULT_MEDIA_RECEIVER_APPLICATION_ID)
+            // media notification + lock screen player (also the phone's live media pill) while casting
+            .setCastMediaOptions(
+                com.google.android.gms.cast.framework.media.CastMediaOptions.Builder()
+                    .setMediaSessionEnabled(true)
+                    .setNotificationOptions(
+                        com.google.android.gms.cast.framework.media.NotificationOptions.Builder()
+                            .setTargetActivityClassName(MainActivity::class.java.name)
+                            .build()
+                    )
+                    .build()
+            )
+            .setStopReceiverApplicationWhenEndingSession(true)
             .build()
 
     override fun getAdditionalSessionProviders(context: Context): List<SessionProvider>? = null
@@ -278,6 +290,20 @@ class Caster(
         watch(client, message)
         client.load(request).setResultCallback { result ->
             if (!result.status.isSuccess) failed(message)
+        }
+        // live: if the TV hasn't started after a while, hand it the channel again (it sometimes
+        // stays spinning on the very first load)
+        if (m.live && hls) {
+            val token = loadToken
+            for (delay in listOf(14_000L, 30_000L)) {
+                main.postDelayed({
+                    if (token != loadToken || !session.isConnected) return@postDelayed
+                    val st = client.mediaStatus
+                    if (st?.playerState == MediaStatus.PLAYER_STATE_PLAYING) return@postDelayed
+                    watch(client, message)
+                    client.load(request)
+                }, delay)
+            }
         }
     }
 

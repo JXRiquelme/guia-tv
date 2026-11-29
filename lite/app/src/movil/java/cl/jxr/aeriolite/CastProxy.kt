@@ -91,7 +91,7 @@ object CastProxy {
         } catch (_: Throwable) { }
         Thread {
             try {
-                val s = server ?: ServerSocket(0).also { server = it; serve(it) }
+                val s = synchronized(this) { server ?: ServerSocket(0).also { server = it; serve(it) } }
                 val ip = lanAddress(app)
                 if (ip == null) { fail(gen, ready, "El teléfono no está conectado a Wi-Fi."); return@Thread }
                 runFfmpeg(gen, s.localPort, d)
