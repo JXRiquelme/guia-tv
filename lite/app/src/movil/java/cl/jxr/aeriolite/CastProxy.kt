@@ -76,6 +76,7 @@ object CastProxy {
     fun start(context: Context, url: String, title: String, ready: (String?) -> Unit) {
         val app = context.applicationContext
         val gen = ++generation
+        val switching = running || synchronized(upstreams) { upstreams.isNotEmpty() }
         stopWork()
         source = url
         running = true
@@ -94,6 +95,9 @@ object CastProxy {
                 val s = synchronized(this) { server ?: ServerSocket(0).also { server = it; serve(it) } }
                 val ip = lanAddress(app)
                 if (ip == null) { fail(gen, ready, "El teléfono no está conectado a Wi-Fi."); return@Thread }
+                // switching channels: give the provider a moment to free the previous stream
+                if (switching) Thread.sleep(800)
+                if (gen != generation) return@Thread
                 runFfmpeg(gen, s.localPort, d)
                 // wait for the playlist with at least two pieces (about 8 s)
                 val playlist = File(d, "live.m3u8")
@@ -108,7 +112,6 @@ object CastProxy {
                         main.post { if (gen == generation) ready(a) }
                         return@Thread
                     }
-                    if (session == null && lastError != null) break
                     Thread.sleep(300)
                 }
                 fail(gen, ready, lastError ?: "El canal no respondió a tiempo.")
@@ -133,13 +136,14 @@ object CastProxy {
         ProxyService.stop(context.applicationContext)
     }
 
-    @Volatile private var upstream: HttpURLConnection? = null
+    /** Open connections to the provider (each one counts against the account's stream limit). */
+    private val upstreams = java.util.Collections.synchronizedSet(HashSet<HttpURLConnection>())
 
     private fun stopWork() {
         running = false
-        // hang up on the provider right away: it allows one stream per account
-        upstream?.let { u -> Thread { try { u.disconnect() } catch (_: Throwable) {} }.start() }
-        upstream = null
+        // hang up on the provider right away: it allows only a few streams per account
+        val open = synchronized(upstreams) { upstreams.toList().also { upstreams.clear() } }
+        if (open.isNotEmpty()) Thread { open.forEach { try { it.disconnect() } catch (_: Throwable) {} } }.start()
         session?.let { try { FFmpegKit.cancel(it.sessionId) } catch (_: Throwable) {} }
         session = null
     }
@@ -217,7 +221,7 @@ object CastProxy {
                 val out = c.getOutputStream()
                 when {
                     method == "OPTIONS" -> head(out, 204, "text/plain", 0)
-                    path == "/in" && c.inetAddress.isLoopbackAddress -> relay(out)
+                    path == "/in" && c.inetAddress.isLoopbackAddress -> relay(out, generation)
                     path.startsWith("/hls/") -> file(out, path.removePrefix("/hls/"), method == "HEAD")
                     else -> head(out, 404, "text/plain", 0)
                 }
@@ -254,7 +258,7 @@ object CastProxy {
     }
 
     /** FFmpeg reads the channel here; the phone fetches it from the provider (https, redirects, user agent). */
-    private fun relay(out: OutputStream) {
+    private fun relay(out: OutputStream, gen: Int) {
         var address = source ?: return
         var conn: HttpURLConnection? = null
         for (hop in 0 until 6) {
@@ -272,19 +276,22 @@ object CastProxy {
             address = URL(URL(address), loc).toString()
         }
         val c = conn ?: return
-        upstream = c
+        if (gen != generation) { c.disconnect(); return }
+        upstreams.add(c)
         try {
             if (c.responseCode !in 200..299) { head(out, 502, "text/plain", 0); return }
             head(out, 200, "video/mp2t", -1)
             val buf = ByteArray(64 * 1024)
             c.inputStream.use { input ->
-                while (running) {
+                // stops as soon as another channel (or the end of casting) takes over
+                while (running && gen == generation) {
                     val n = input.read(buf)
                     if (n < 0) break
                     out.write(buf, 0, n)
                 }
             }
         } finally {
+            upstreams.remove(c)
             c.disconnect()
         }
     }
