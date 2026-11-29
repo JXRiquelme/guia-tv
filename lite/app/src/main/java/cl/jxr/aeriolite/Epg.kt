@@ -14,6 +14,7 @@ import android.view.GestureDetector
 import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.View
+import android.widget.OverScroller
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -235,16 +236,61 @@ class EpgView(context: Context, private val host: Host) : View(context) {
 
     // ------------------------------------------------------------ touch
 
+    // Scrolling like the rest of the phone: the list keeps gliding after a flick and slows down
+    // by itself; a touch stops it. Each gesture moves along one direction (up/down or sideways).
+    private val scroller = OverScroller(context)
+    private var axis = 0              // 0 = not decided yet, 1 = vertical, 2 = horizontal
+    private var flingT0 = 0L          // time at the left edge when a sideways fling started
+
+    private fun maxScrollY() = max(0f, rows.size * rowH - (height - rulerH))
+    private fun timeBounds(): Pair<Long, Long> {
+        val now = System.currentTimeMillis()
+        return (now - 2 * 3600_000L) to (now + 30 * 3600_000L)
+    }
+
+    override fun computeScroll() {
+        if (!scroller.computeScrollOffset()) return
+        if (axis == 2) {
+            val (lo, hi) = timeBounds()
+            windowStart = (flingT0 + (scroller.currX / pxPerMin * 60_000).toLong()).coerceIn(lo, hi)
+        } else {
+            scrollY = scroller.currY.toFloat().coerceIn(0f, maxScrollY())
+        }
+        postInvalidateOnAnimation()
+    }
+
     private val gestures = GestureDetector(context, object : GestureDetector.SimpleOnGestureListener() {
-        override fun onDown(e: MotionEvent) = true
+        override fun onDown(e: MotionEvent): Boolean {
+            scroller.forceFinished(true)
+            axis = 0
+            return true
+        }
 
         override fun onScroll(e1: MotionEvent?, e2: MotionEvent, dx: Float, dy: Float): Boolean {
-            val maxScroll = max(0f, rows.size * rowH - (height - rulerH))
-            scrollY = (scrollY + dy).coerceIn(0f, maxScroll)
-            val now = System.currentTimeMillis()
-            windowStart = (windowStart + (dx / pxPerMin * 60_000).toLong())
-                .coerceIn(now - 2 * 3600_000L, now + 30 * 3600_000L)
+            if (axis == 0) axis = if (kotlin.math.abs(dy) >= kotlin.math.abs(dx)) 1 else 2
+            if (axis == 1) {
+                scrollY = (scrollY + dy).coerceIn(0f, maxScrollY())
+            } else {
+                val (lo, hi) = timeBounds()
+                windowStart = (windowStart + (dx / pxPerMin * 60_000).toLong()).coerceIn(lo, hi)
+            }
             invalidate()
+            return true
+        }
+
+        override fun onFling(e1: MotionEvent?, e2: MotionEvent, vx: Float, vy: Float): Boolean {
+            scroller.forceFinished(true)
+            if (axis == 0) axis = if (kotlin.math.abs(vy) >= kotlin.math.abs(vx)) 1 else 2
+            if (axis == 1) {
+                scroller.fling(0, scrollY.toInt(), 0, -vy.toInt(), 0, 0, 0, maxScrollY().toInt())
+            } else {
+                val (lo, hi) = timeBounds()
+                flingT0 = windowStart
+                val minX = ((lo - windowStart) / 60_000f * pxPerMin).toInt()
+                val maxX = ((hi - windowStart) / 60_000f * pxPerMin).toInt()
+                scroller.fling(0, 0, -vx.toInt(), 0, minX, maxX, 0, 0)
+            }
+            postInvalidateOnAnimation()
             return true
         }
 
