@@ -646,6 +646,7 @@ class MainActivity : Activity() {
         val renderers = DefaultRenderersFactory(this)
             .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON)
             .setEnableDecoderFallback(true)
+            .setMediaCodecSelector(codecSelector)
         val p = ExoPlayer.Builder(this, renderers)
             .setMediaSourceFactory(DefaultMediaSourceFactory(http, FastSeekExtractors(extractors)).setLoadErrorHandlingPolicy(retries))
             .setLoadControl(load)
@@ -767,6 +768,7 @@ class MainActivity : Activity() {
         // straight from one channel to the next sometimes left the old picture frozen (or black)
         // with the new channel's sound. Same player and same decoders as always.
         if (isTv && p.playbackState != Player.STATE_IDLE) p.stop()
+        codecMode = codecModeOf(ch)
         applyLanguages(p)
         p.setMediaItem(liveItem(ch))
         p.prepare()
@@ -1803,6 +1805,7 @@ class MainActivity : Activity() {
         panel.visibility = View.GONE
         hideInfo.run()
         vod = w
+        codecMode = 0
         Deinterlace.live = false
         recoverAttempts = 0
         if (castingTo != null) {
@@ -3098,9 +3101,59 @@ class MainActivity : Activity() {
     private fun altIndex(ch: Channel) = prefs.getInt("alt_" + ch.name, 0).coerceIn(0, ch.alts.size)
     private fun streamUrl(ch: Channel) = ch.options[altIndex(ch)].url
 
+    /**
+     * TV, per channel, off by default ("Normal" = exactly the usual player): for channels the TV
+     * shows choppy, the audio can go through FFmpeg and/or the video through the TV's next decoder.
+     * Read when a channel starts (the TV stops between channels, so decoders are chosen again).
+     */
+    @Volatile private var codecMode = 0
+    private val codecModeNames = listOf("Normal", "Audio alternativo", "Video alternativo", "Audio y video alternativos")
+    private fun codecModeOf(ch: Channel) = if (isTv) prefs.getInt("codec_" + ch.name, 0) else 0
+
+    private val codecSelector = androidx.media3.exoplayer.mediacodec.MediaCodecSelector { mime, secure, tunneling ->
+        val list = androidx.media3.exoplayer.mediacodec.MediaCodecUtil.getDecoderInfos(mime, secure, tunneling)
+        val mode = codecMode
+        when {
+            mode == 0 -> list
+            mime.startsWith("audio/") && (mode and 1) != 0 -> emptyList()          // FFmpeg plays the sound
+            mime.startsWith("video/") && (mode and 2) != 0 && list.size > 1 -> list.drop(1) + list.first()
+            else -> list
+        }
+    }
+
+    private fun chooseCodecMode(ch: Channel) {
+        val now = codecModeOf(ch)
+        showPicker("${ch.name}: reproducción", codecModeNames, now) { pick ->
+            if (pick != now) {
+                prefs.edit().putInt("codec_" + ch.name, pick).apply()
+                player?.stop()
+                shutter.visibility = View.VISIBLE
+                play(current)
+            } else showInfo(false)
+        }
+    }
+
     private fun chooseOption() {
         val ch = channels.getOrNull(current) ?: return
         if (vod != null) return
+        if (isTv) {
+            // TV: the channel's options, plus the playback mode for this channel
+            main.removeCallbacks(hideInfo)
+            val labels = ch.options.map { it.label } + "Reproducción: ${codecModeNames[codecModeOf(ch)]}"
+            showPicker(ch.name, labels, altIndex(ch)) { pick ->
+                when {
+                    pick == labels.size - 1 -> main.post { chooseCodecMode(ch) }
+                    pick != altIndex(ch) -> {
+                        prefs.edit().putInt("alt_" + ch.name, pick).apply()
+                        player?.stop()
+                        shutter.visibility = View.VISIBLE
+                        play(current)
+                    }
+                    else -> showInfo(false)
+                }
+            }
+            return
+        }
         if (ch.alts.isEmpty()) {
             Toast.makeText(this, "Este canal tiene una sola opción.", Toast.LENGTH_SHORT).show()
             return
