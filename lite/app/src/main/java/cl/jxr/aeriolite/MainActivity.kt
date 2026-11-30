@@ -763,6 +763,10 @@ class MainActivity : Activity() {
             main.postDelayed({ try { old.release() } catch (_: Exception) {} }, 2500)
         }
         val p = ensurePlayer()
+        // TV: stop before the next channel, so its video starts on a fresh decoder. Switching
+        // straight from one channel to the next sometimes left the old picture frozen (or black)
+        // with the new channel's sound. Same player and same decoders as always.
+        if (isTv && p.playbackState != Player.STATE_IDLE) p.stop()
         applyLanguages(p)
         p.setMediaItem(liveItem(ch))
         p.prepare()
