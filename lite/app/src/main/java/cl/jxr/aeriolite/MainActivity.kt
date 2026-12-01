@@ -2301,7 +2301,6 @@ class MainActivity : Activity() {
             tvgId = "",
             logo = s.icon,
             url = acc.liveUrl(s.id, "ts"),
-            alts = listOf(Alt("Opción 2", acc.liveUrl(s.id, "m3u8"))),
             extra = true,
         )
         setChannels(base + ch)
