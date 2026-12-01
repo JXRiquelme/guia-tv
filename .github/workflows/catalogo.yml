@@ -57,9 +57,9 @@ jobs:
           # prueba de la ruta /live/ (solo se imprime el código y el tipo, nunca la dirección)
           try:
               streams = json.loads(get(f"{base}/player_api.php?{auth}&action=get_live_streams&category_id=" + str(json.loads(get(f"{base}/player_api.php?{auth}&action=get_live_categories"))[0]["category_id"])))
-              sid = streams[0]["stream_id"]
-              for ext in ("ts", "m3u8"):
-                  url = f"{base}/live/{q.get('username','')}/{q.get('password','')}/{sid}.{ext}"
+              sid = 848971
+              for ext in ("ts", "m3u8", ""):
+                  url = f"{base}/live/{q.get('username','')}/{q.get('password','')}/{sid}.{ext}" if ext else f"{base}/{q.get('username','')}/{q.get('password','')}/{sid}"
                   req = urllib.request.Request(url, headers={"User-Agent": "VLC/3.0.20 LibVLC/3.0.20"})
                   try:
                       r = urllib.request.urlopen(req, timeout=30, context=ctx)
