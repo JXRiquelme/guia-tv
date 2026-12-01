@@ -20,6 +20,7 @@ data class XtreamAccount(val base: String, val user: String, val pass: String) {
         return sb.toString()
     }
 
+    fun liveUrl(id: String, ext: String) = "$root/live/${enc(user)}/${enc(pass)}/$id.$ext"
     fun movieUrl(id: String, ext: String) = "$root/movie/${enc(user)}/${enc(pass)}/$id.${ext.ifBlank { "mp4" }}"
     fun episodeUrl(id: String, ext: String) = "$root/series/${enc(user)}/${enc(pass)}/$id.${ext.ifBlank { "mp4" }}"
 
@@ -38,6 +39,11 @@ data class XtreamAccount(val base: String, val user: String, val pass: String) {
 }
 
 data class Category(val id: String, val name: String)
+
+/** A live channel of the provider's full list ("Más canales"). */
+data class LiveStream(val id: String, val name: String, val icon: String, val epgId: String) {
+    val searchKey: String by lazy { Search.normalize(name) }
+}
 
 /** A movie or a series in a category list. */
 data class VodItem(
@@ -89,6 +95,51 @@ object Xtream {
     private fun JSONObject.s(key: String): String {
         if (!has(key) || isNull(key)) return ""
         return optString(key, "").trim()
+    }
+
+    /** Live channel categories of the provider (its own grouping). */
+    fun liveCategories(acc: XtreamAccount): List<Category> {
+        val a = array(fetch(acc.api("get_live_categories")))
+        val out = ArrayList<Category>()
+        for (i in 0 until a.length()) {
+            val o = a.optJSONObject(i) ?: continue
+            val id = o.s("category_id")
+            if (id.isEmpty()) continue
+            out.add(Category(id, o.s("category_name").ifEmpty { id }))
+        }
+        return out
+    }
+
+    /** Live channels of one category (only that category is downloaded). */
+    fun liveStreams(acc: XtreamAccount, categoryId: String): List<LiveStream> {
+        val c = Net.open(acc.api("get_live_streams", "category_id" to categoryId), 60_000)
+        val out = ArrayList<LiveStream>()
+        try {
+            JsonReader(InputStreamReader(Net.stream(c), "UTF-8")).use { r ->
+                if (r.peek() != JsonToken.BEGIN_ARRAY) throw IllegalStateException("Respuesta inesperada del servidor")
+                r.beginArray()
+                while (r.hasNext()) {
+                    if (r.peek() != JsonToken.BEGIN_OBJECT) { r.skipValue(); continue }
+                    var id = ""; var name = ""; var icon = ""; var epg = ""
+                    r.beginObject()
+                    while (r.hasNext()) {
+                        when (r.nextName()) {
+                            "stream_id" -> id = r.str()
+                            "name" -> name = r.str()
+                            "stream_icon" -> icon = r.str()
+                            "epg_channel_id" -> epg = r.str()
+                            else -> r.skipValue()
+                        }
+                    }
+                    r.endObject()
+                    if (id.isNotEmpty() && name.isNotEmpty()) out.add(LiveStream(id, name, icon, epg))
+                }
+                r.endArray()
+            }
+        } finally {
+            c.disconnect()
+        }
+        return out
     }
 
     fun categories(acc: XtreamAccount, series: Boolean): List<Category> {

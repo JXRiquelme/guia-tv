@@ -90,6 +90,7 @@ class MainActivity : Activity() {
         const val TAB_LIVE = 0
         const val TAB_MOVIES = 1
         const val TAB_SERIES = 2
+        const val TAB_MORE = 3
 
         const val MODE_CATEGORY = 0
         const val MODE_CONTINUE = 1
@@ -2069,11 +2070,13 @@ class MainActivity : Activity() {
         closePicker(restoreFocus = false)
         when (tab) {
             TAB_LIVE -> {
+                closeMore()
                 if (browser.visibility == View.VISIBLE) closeBrowser()
                 if (!portrait) showPanel()
             }
-            TAB_MOVIES -> openBrowser(false)
-            TAB_SERIES -> openBrowser(true)
+            TAB_MOVIES -> { closeMore(); openBrowser(false) }
+            TAB_SERIES -> { closeMore(); openBrowser(true) }
+            TAB_MORE -> openMore()
         }
     }
 
@@ -2082,6 +2085,238 @@ class MainActivity : Activity() {
             t.setTextColor(if (i == active) ACCENT else Color.WHITE)
             t.background = focusBg(10, if (i == active) (if (GLASS) 0x29FFFFFF else 0x33FFFFFF) else Color.TRANSPARENT)
         }
+    }
+
+    // ---------------------------------------------------------------- "Más canales" (phones)
+    // The provider's whole live list, grouped by its own categories. Nothing of it is downloaded
+    // when the app opens: the categories load when this screen opens, and each category's
+    // channels only when it is tapped.
+
+    private lateinit var more: LinearLayout
+    private lateinit var moreTitle: TextView
+    private lateinit var moreSearch: EditText
+    private lateinit var moreMsg: TextView
+    private lateinit var moreList: ListView
+    private var moreCats: List<Category> = emptyList()
+    private var moreCat: Category? = null
+    private var moreStreams: List<LiveStream> = emptyList()
+    private val moreCache = HashMap<String, List<LiveStream>>()
+    private var moreRows: List<Any> = emptyList()
+    private var moreLoading = 0
+    private val adultCategory = Regex("xxx|adult[oa]s|\\+18|18\\+|for adults|porn", RegexOption.IGNORE_CASE)
+
+    private fun buildMore() {
+        more = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(Color.BLACK)
+            isClickable = true
+            visibility = View.GONE
+            setPadding(dp(16), dp(6), dp(16), 0)
+        }
+        val head = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        val back = text(24f, bold = true).apply {
+            text = "‹"
+            gravity = Gravity.CENTER
+            background = focusBg()
+            isClickable = true
+            setOnClickListener { moreBack() }
+        }
+        head.addView(back, LinearLayout.LayoutParams(dp(40), dp(40)))
+        moreTitle = text(18f, bold = true).apply { setPadding(dp(6), 0, dp(6), 0) }
+        head.addView(moreTitle, LinearLayout.LayoutParams(0, -2, 1f))
+        head.addView(iconButton(R.drawable.ic_search) {
+            if (moreSearch.visibility == View.VISIBLE) {
+                moreSearch.setText("")
+                moreSearch.visibility = View.GONE
+                hideKeyboard()
+            } else {
+                moreSearch.visibility = View.VISIBLE
+                moreSearch.requestFocus()
+                (getSystemService(INPUT_METHOD_SERVICE) as android.view.inputmethod.InputMethodManager)
+                    .showSoftInput(moreSearch, 0)
+            }
+        }.apply { setPadding(dp(7), dp(7), dp(7), dp(7)) }, LinearLayout.LayoutParams(dp(38), dp(38)))
+        more.addView(head, LinearLayout.LayoutParams(-1, dp(48)))
+        moreSearch = searchBox("Buscar en esta lista").apply {
+            addTextChangedListener(object : android.text.TextWatcher {
+                override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+                override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+                override fun afterTextChanged(e: android.text.Editable?) { refreshMoreRows() }
+            })
+        }
+        more.addView(moreSearch, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(8) })
+        moreMsg = text(15f, 0xB3FFFFFF.toInt()).apply {
+            maxLines = 3
+            gravity = Gravity.CENTER
+            setPadding(0, dp(24), 0, dp(24))
+            visibility = View.GONE
+        }
+        more.addView(moreMsg, LinearLayout.LayoutParams(-1, -2))
+        moreList = ListView(this).apply {
+            divider = android.graphics.drawable.ColorDrawable(0x1AFFFFFF)
+            dividerHeight = 1
+            selector = android.graphics.drawable.ColorDrawable(0x22FFFFFF)
+            adapter = moreAdapter
+            setOnItemClickListener { _, _, pos, _ ->
+                when (val row = moreRows.getOrNull(pos)) {
+                    is Category -> openMoreCategory(row)
+                    is LiveStream -> playExtra(row)
+                }
+            }
+        }
+        more.addView(moreList, LinearLayout.LayoutParams(-1, 0, 1f))
+        root.addView(more, FrameLayout.LayoutParams(-1, -1))
+    }
+
+    private val moreAdapter = object : BaseAdapter() {
+        override fun getCount() = moreRows.size
+        override fun getItem(position: Int) = moreRows[position]
+        override fun getItemId(position: Int) = position.toLong()
+        override fun getViewTypeCount() = 2
+        override fun getItemViewType(position: Int) = if (moreRows[position] is LiveStream) 1 else 0
+        override fun getView(position: Int, convertView: View?, parent: ViewGroup?): View {
+            val row = moreRows[position]
+            if (row is LiveStream) {
+                val v = (convertView as? LinearLayout) ?: LinearLayout(this@MainActivity).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
+                    setPadding(dp(4), dp(8), dp(4), dp(8))
+                    addView(ImageView(this@MainActivity).apply {
+                        scaleType = ImageView.ScaleType.FIT_CENTER
+                        background = logoTile()
+                        setPadding(dp(6), dp(4), dp(6), dp(4))
+                    }, LinearLayout.LayoutParams(dp(76), dp(44)))
+                    addView(text(16f).apply { setPadding(dp(14), 0, 0, 0); maxLines = 2 }, LinearLayout.LayoutParams(0, -2, 1f))
+                }
+                val logo = v.getChildAt(0) as ImageView
+                logo.setImageDrawable(null)
+                if (row.icon.isNotEmpty()) logos.load(row.icon, logo)
+                (v.getChildAt(1) as TextView).text = row.name
+                return v
+            }
+            val c = row as Category
+            val t = (convertView as? TextView) ?: text(16f).apply { setPadding(dp(8), dp(16), dp(8), dp(16)) }
+            t.text = c.name
+            return t
+        }
+    }
+
+    private fun openMore() {
+        if (isTv) return
+        if (xtream() == null) { showAccount(null); return }
+        markTabs(portraitTabViews, TAB_MORE)
+        if (::browserTabs.isInitialized) markTabs(browserTabs, TAB_MORE)
+        // below the tabs when upright (they stay usable), full screen when sideways
+        (more.layoutParams as FrameLayout.LayoutParams).topMargin =
+            if (portrait && portraitTabs.visibility == View.VISIBLE) portraitTabs.height else 0
+        more.requestLayout()
+        more.visibility = View.VISIBLE
+        more.alpha = 0f
+        more.animate().alpha(1f).setDuration(180).start()
+        if (moreCat == null) showMoreCategories() else refreshMoreRows()
+    }
+
+    private fun closeMore() {
+        if (!::more.isInitialized || more.visibility != View.VISIBLE) return
+        hideKeyboard()
+        more.visibility = View.GONE
+        if (::portraitTabViews.isInitialized) markTabs(portraitTabViews, if (browser.visibility == View.VISIBLE) (if (browserSeries) TAB_SERIES else TAB_MOVIES) else TAB_LIVE)
+        if (::browserTabs.isInitialized) markTabs(browserTabs, if (browserSeries) TAB_SERIES else TAB_MOVIES)
+    }
+
+    private fun moreBack() {
+        when {
+            moreSearch.visibility == View.VISIBLE && moreSearch.text.isNotEmpty() -> { moreSearch.setText(""); moreSearch.visibility = View.GONE; hideKeyboard() }
+            moreCat != null -> { moreCat = null; moreSearch.setText(""); showMoreCategories() }
+            else -> closeMore()
+        }
+    }
+
+    private fun moreMessage(text: String?) {
+        moreMsg.text = text.orEmpty()
+        moreMsg.visibility = if (text == null) View.GONE else View.VISIBLE
+    }
+
+    private fun refreshMoreRows() {
+        val q = Search.normalize(moreSearch.text.toString().trim())
+        moreRows = if (moreCat == null) {
+            moreCats.filter { q.isEmpty() || Search.normalize(it.name).contains(q) }
+        } else {
+            moreStreams.filter { q.isEmpty() || it.searchKey.contains(q) }
+        }
+        moreAdapter.notifyDataSetChanged()
+    }
+
+    private fun showMoreCategories() {
+        moreTitle.text = "Más canales"
+        moreStreams = emptyList()
+        if (moreCats.isNotEmpty()) { moreMessage(null); refreshMoreRows(); moreList.setSelection(0); return }
+        val acc = xtream() ?: return
+        moreRows = emptyList(); moreAdapter.notifyDataSetChanged()
+        moreMessage("Cargando categorías…")
+        val ticket = ++moreLoading
+        io.execute {
+            val result = runCatching { Xtream.liveCategories(acc).filter { !adultCategory.containsMatchIn(it.name) } }
+            main.post {
+                if (ticket != moreLoading || moreCat != null) return@post
+                result.onSuccess { moreCats = it; moreMessage(if (it.isEmpty()) "El servidor no tiene categorías de canales." else null); refreshMoreRows() }
+                    .onFailure { moreMessage("No se pudo cargar: ${it.message ?: "sin conexión"}") }
+            }
+        }
+    }
+
+    private fun openMoreCategory(cat: Category) {
+        val acc = xtream() ?: return
+        moreCat = cat
+        moreTitle.text = cat.name
+        moreSearch.setText("")
+        moreSearch.visibility = View.GONE
+        hideKeyboard()
+        moreCache[cat.id]?.let { moreStreams = it; moreMessage(if (it.isEmpty()) "Esta categoría no tiene canales." else null); refreshMoreRows(); moreList.setSelection(0); return }
+        moreStreams = emptyList(); refreshMoreRows()
+        moreMessage("Cargando canales…")
+        val ticket = ++moreLoading
+        io.execute {
+            val result = runCatching { Xtream.liveStreams(acc, cat.id) }
+            main.post {
+                if (ticket != moreLoading || moreCat != cat) return@post
+                result.onSuccess {
+                    moreCache[cat.id] = it
+                    moreStreams = it
+                    moreMessage(if (it.isEmpty()) "Esta categoría no tiene canales." else null)
+                    refreshMoreRows()
+                    moreList.setSelection(0)
+                }.onFailure { moreMessage("No se pudo cargar: ${it.message ?: "sin conexión"}") }
+            }
+        }
+    }
+
+    /** Plays a channel of the full list: it joins the end of the channel list for now (not saved). */
+    private fun playExtra(s: LiveStream) {
+        val acc = xtream() ?: return
+        val base = channels.filter { !it.extra }
+        val ch = Channel(
+            number = (base.maxOfOrNull { it.number } ?: 0) + 1,
+            name = s.name,
+            tvgId = "",
+            logo = s.icon,
+            url = acc.liveUrl(s.id, "ts"),
+            alts = listOf(Alt("Opción 2", acc.liveUrl(s.id, "m3u8"))),
+            extra = true,
+        )
+        setChannels(base + ch)
+        closeMore()
+        if (browser.visibility == View.VISIBLE) {
+            hideKeyboard()
+            browser.visibility = View.GONE
+            if (portrait) updateStatusBar()
+            main.post { updatePipParams() }
+            if (::portraitTabViews.isInitialized) markTabs(portraitTabViews, TAB_LIVE)
+        }
+        root.requestFocus()
+        current = channels.size - 1
+        shutter.visibility = View.VISIBLE
+        play(current)
     }
 
     // ---------------------------------------------------------------- movies & series browser
@@ -3432,6 +3667,7 @@ class MainActivity : Activity() {
     private fun onBack() {
         when {
             pickerLayer.visibility == View.VISIBLE -> closePicker()
+            ::more.isInitialized && more.visibility == View.VISIBLE -> moreBack()
             epgBox.visibility == View.VISIBLE && !portrait -> closeEpg()
             portrait && guideCollapsed && vod == null && browser.visibility != View.VISIBLE && panel.visibility != View.VISIBLE -> expandGuide()
             filterBox.visibility == View.VISIBLE -> closeFilter()
@@ -4091,8 +4327,10 @@ class MainActivity : Activity() {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
         }
-        val tabs = listOf("Canales", "Películas", "Series").mapIndexed { i, label ->
-            text(15f, bold = true).apply {
+        // phones also get "Más canales" (the provider's whole list, by its categories)
+        val labels = if (isTv) listOf("Canales", "Películas", "Series") else listOf("Canales", "Películas", "Series", "Más canales")
+        val tabs = labels.mapIndexed { i, label ->
+            text(if (isTv) 15f else 14f, bold = true).apply {
                 this.text = label
                 gravity = Gravity.CENTER
                 background = focusBg()
@@ -4101,7 +4339,11 @@ class MainActivity : Activity() {
                 setOnClickListener { onTab(i) }
             }
         }
-        tabs.forEach { bar.addView(it, LinearLayout.LayoutParams(dp(84), dp(40)).apply { rightMargin = dp(4) }) }
+        if (isTv) tabs.forEach { bar.addView(it, LinearLayout.LayoutParams(dp(84), dp(40)).apply { rightMargin = dp(4) }) }
+        else tabs.forEach {
+            it.setPadding(dp(10), 0, dp(10), 0)
+            bar.addView(it, LinearLayout.LayoutParams(-2, dp(40)).apply { rightMargin = dp(2) })
+        }
         bar.addView(View(this), LinearLayout.LayoutParams(0, 1, 1f))
         fun icon(res: Int, action: () -> Unit) = iconButton(res, action).apply { setPadding(dp(7), dp(7), dp(7), dp(7)) }
         if (onSearch != null) bar.addView(icon(R.drawable.ic_search, onSearch), LinearLayout.LayoutParams(dp(34), dp(34)))
@@ -4844,6 +5086,7 @@ class MainActivity : Activity() {
             }
         }
         pickerBox.addView(pickerList, LinearLayout.LayoutParams(-1, -2))
+        if (!isTv) buildMore()
         pickerLayer = FrameLayout(this).apply {
             setBackgroundColor(0x55000000)
             isClickable = true

@@ -18,6 +18,8 @@ data class Channel(
     val url: String,
     /** Other streams of the same channel ("Opción 2", "Opción 3"…), from #EXTALT lines or "(Op. N)" entries. */
     val alts: List<Alt> = emptyList(),
+    /** Opened from "Más canales" (not part of the curated list; dropped when the list reloads). */
+    val extra: Boolean = false,
 ) {
     /** Main stream first, then the alternatives. */
     val options: List<Alt> get() = listOf(Alt("Opción 1", url)) + alts
