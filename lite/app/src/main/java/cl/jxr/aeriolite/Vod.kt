@@ -41,7 +41,7 @@ data class XtreamAccount(val base: String, val user: String, val pass: String) {
 data class Category(val id: String, val name: String)
 
 /** A live channel of the provider's full list ("Más canales"). */
-data class LiveStream(val id: String, val name: String, val icon: String, val epgId: String) {
+data class LiveStream(val id: String, val name: String, val icon: String, val epgId: String, val categoryId: String = "") {
     val searchKey: String by lazy { Search.normalize(name) }
 }
 
@@ -111,8 +111,9 @@ object Xtream {
     }
 
     /** Live channels of one category (only that category is downloaded). */
-    fun liveStreams(acc: XtreamAccount, categoryId: String): List<LiveStream> {
-        val c = Net.open(acc.api("get_live_streams", "category_id" to categoryId), 60_000)
+    fun liveStreams(acc: XtreamAccount, categoryId: String?): List<LiveStream> {
+        val url = if (categoryId == null) acc.api("get_live_streams") else acc.api("get_live_streams", "category_id" to categoryId)
+        val c = Net.open(url, 90_000)
         val out = ArrayList<LiveStream>()
         try {
             JsonReader(InputStreamReader(Net.stream(c), "UTF-8")).use { r ->
@@ -120,7 +121,7 @@ object Xtream {
                 r.beginArray()
                 while (r.hasNext()) {
                     if (r.peek() != JsonToken.BEGIN_OBJECT) { r.skipValue(); continue }
-                    var id = ""; var name = ""; var icon = ""; var epg = ""
+                    var id = ""; var name = ""; var icon = ""; var epg = ""; var cat = ""
                     r.beginObject()
                     while (r.hasNext()) {
                         when (r.nextName()) {
@@ -128,11 +129,12 @@ object Xtream {
                             "name" -> name = r.str()
                             "stream_icon" -> icon = r.str()
                             "epg_channel_id" -> epg = r.str()
+                            "category_id" -> cat = r.str()
                             else -> r.skipValue()
                         }
                     }
                     r.endObject()
-                    if (id.isNotEmpty() && name.isNotEmpty()) out.add(LiveStream(id, name, icon, epg))
+                    if (id.isNotEmpty() && name.isNotEmpty()) out.add(LiveStream(id, name, icon, epg, cat))
                 }
                 r.endArray()
             }

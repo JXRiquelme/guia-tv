@@ -1159,7 +1159,8 @@ class MainActivity : Activity() {
 
         portraitBar = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
+            // without the options button (one-option channels) the buttons sit on the right
+            gravity = Gravity.CENTER_VERTICAL or Gravity.END
             setPadding(dp(10), dp(6), dp(10), dp(6))
             isClickable = true
             visibility = View.GONE
@@ -2103,6 +2104,10 @@ class MainActivity : Activity() {
     private val moreCache = HashMap<String, List<LiveStream>>()
     private var moreRows: List<Any> = emptyList()
     private var moreLoading = 0
+    /** Every live channel, downloaded only the first time a channel name is searched. */
+    private var moreAll: List<LiveStream>? = null
+    private var moreAllLoading = false
+    private var adultCatIds: Set<String> = emptySet()
     private val adultCategory = Regex("xxx|adult[oa]s|\\+18|18\\+|for adults|porn", RegexOption.IGNORE_CASE)
 
     private fun buildMore() {
@@ -2137,7 +2142,7 @@ class MainActivity : Activity() {
             }
         }.apply { setPadding(dp(7), dp(7), dp(7), dp(7)) }, LinearLayout.LayoutParams(dp(38), dp(38)))
         more.addView(head, LinearLayout.LayoutParams(-1, dp(48)))
-        moreSearch = searchBox("Buscar en esta lista").apply {
+        moreSearch = searchBox("Buscar canal").apply {
             addTextChangedListener(object : android.text.TextWatcher {
                 override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
                 override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
@@ -2239,12 +2244,35 @@ class MainActivity : Activity() {
 
     private fun refreshMoreRows() {
         val q = Search.normalize(moreSearch.text.toString().trim())
-        moreRows = if (moreCat == null) {
-            moreCats.filter { q.isEmpty() || Search.normalize(it.name).contains(q) }
-        } else {
-            moreStreams.filter { q.isEmpty() || it.searchKey.contains(q) }
+        moreRows = when {
+            moreCat != null -> moreStreams.filter { q.isEmpty() || it.searchKey.contains(q) }
+            q.isEmpty() -> { if (moreCats.isNotEmpty()) moreMessage(null); moreCats }
+            else -> {
+                // searching from the categories: look through every channel of the provider
+                val all = moreAll
+                if (all == null) { loadAllLive(); moreMessage("Buscando en todos los canales…"); emptyList() }
+                else {
+                    val hits = all.filter { it.categoryId !in adultCatIds && it.searchKey.contains(q) }.take(300)
+                    moreMessage(if (hits.isEmpty()) "Ningún canal se llama así." else null)
+                    hits
+                }
+            }
         }
         moreAdapter.notifyDataSetChanged()
+    }
+
+    private fun loadAllLive() {
+        if (moreAllLoading) return
+        val acc = xtream() ?: return
+        moreAllLoading = true
+        io.execute {
+            val result = runCatching { Xtream.liveStreams(acc, null) }
+            main.post {
+                moreAllLoading = false
+                result.onSuccess { moreAll = it; if (moreCat == null) refreshMoreRows() }
+                    .onFailure { if (moreCat == null) moreMessage("No se pudo buscar: ${it.message ?: "sin conexión"}") }
+            }
+        }
     }
 
     private fun showMoreCategories() {
@@ -2256,10 +2284,14 @@ class MainActivity : Activity() {
         moreMessage("Cargando categorías…")
         val ticket = ++moreLoading
         io.execute {
-            val result = runCatching { Xtream.liveCategories(acc).filter { !adultCategory.containsMatchIn(it.name) } }
+            val result = runCatching {
+                val all = Xtream.liveCategories(acc)
+                adultCatIds = all.filter { adultCategory.containsMatchIn(it.name) }.map { it.id }.toSet()
+                all.filter { !adultCategory.containsMatchIn(it.name) }
+            }
             main.post {
                 if (ticket != moreLoading || moreCat != null) return@post
-                result.onSuccess { moreCats = it; moreMessage(if (it.isEmpty()) "El servidor no tiene categorías de canales." else null); refreshMoreRows() }
+                result.onSuccess { moreCats = it; if (it.isEmpty()) moreMessage("El servidor no tiene categorías de canales.") else moreMessage(null); refreshMoreRows() }
                     .onFailure { moreMessage("No se pudo cargar: ${it.message ?: "sin conexión"}") }
             }
         }
@@ -2315,6 +2347,8 @@ class MainActivity : Activity() {
         root.requestFocus()
         current = channels.size - 1
         shutter.visibility = View.VISIBLE
+        // upright: the usual "guide folded" look (picture, buttons and the channel card at the bottom)
+        if (portrait) { stopGuideAnim(); commitGuide(open = false) }
         play(current)
     }
 
