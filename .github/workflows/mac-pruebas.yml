@@ -36,9 +36,11 @@ jobs:
             pid=$!
             sleep "$wait"
             screencapture -x "capturas/$name.png" || true
-            kill $pid 2>/dev/null; sleep 2
+            kill $pid 2>/dev/null || true; sleep 2
           }
           shot 1-inicio 10
+          # si se cayó: el informe de macOS (solo funciones, sin datos de la cuenta)
+          for f in ~/Library/Logs/DiagnosticReports/AerioLite*; do [ -f "$f" ] && head -c 6000 "$f" | grep -vE "https?://" ; done || true
           shot 2-canal 60 -xtreamJSON "$ACC"
           shot 3-mas-canales 40 -xtreamJSON "$ACC" -show more
           shot 4-editor 40 -xtreamJSON "$ACC" -show editor
