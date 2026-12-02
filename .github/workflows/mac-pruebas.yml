@@ -40,9 +40,9 @@ jobs:
           }
           # primer inicio, sin cuenta: lo que diga el programa (no hay datos de la cuenta aquí)
           defaults delete cl.jxr.aeriolite >/dev/null 2>&1 || true
-          "$APP" > inicio.log 2>&1 &
-          sleep 10; kill $! 2>/dev/null || true; sleep 1
-          grep -vE "https?://" inicio.log | tail -40 || true
+          ( lldb --batch -o "process launch" -o "bt 30" -o "register read rip" -o "disassemble -p -c 4" -o "kill" -- "$APP" > inicio.log 2>&1 & ); sleep 25
+          pkill -f lldb || true; pkill -f AerioLite || true; sleep 1
+          grep -vE "https?://" inicio.log | tail -80 || true
           ls ~/Library/Logs/DiagnosticReports/ /Library/Logs/DiagnosticReports/ 2>/dev/null | tail -20 || true
           f=$(ls -t ~/Library/Logs/DiagnosticReports/*AerioLite* 2>/dev/null | head -1)
           [ -n "$f" ] && grep -vE "https?://" "$f" | head -120 || true
