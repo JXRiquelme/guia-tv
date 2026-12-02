@@ -1,0 +1,44 @@
+name: Lista predeterminada de canales
+
+# Convierte la lista M3U actual en favoritos.json (números de canal del servidor, sin credenciales).
+on:
+  workflow_dispatch:
+    inputs:
+      lista:
+        description: "Dirección de la lista M3U actual"
+        required: true
+
+permissions:
+  contents: write
+
+jobs:
+  armar:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Armar favoritos.json
+        env:
+          SERVER_XMLTV_URL: ${{ secrets.SERVER_XMLTV_URL }}
+          LIST_URL: ${{ inputs.lista }}
+        run: python3 make_favorites.py
+      - name: Revisar que no tenga credenciales
+        env:
+          SRC: ${{ secrets.SERVER_XMLTV_URL }}
+        run: |
+          python3 - <<'PY'
+          import os, urllib.parse
+          q = dict(urllib.parse.parse_qsl(urllib.parse.urlparse(os.environ["SRC"]).query))
+          text = open("favoritos.json", encoding="utf-8").read()
+          for v in (q.get("username"), q.get("password")):
+              if v and v in text:
+                  raise SystemExit("favoritos.json contiene credenciales")
+          if "/play/" in text or "/live/" in text:
+              raise SystemExit("favoritos.json contiene enlaces de reproducción")
+          print("ok")
+          PY
+      - name: Guardar
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add favoritos.json
+          git diff --cached --quiet || (git commit -m "Lista predeterminada de canales" && git push)
