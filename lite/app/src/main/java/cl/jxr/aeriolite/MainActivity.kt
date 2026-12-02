@@ -203,6 +203,7 @@ class MainActivity : Activity() {
     private lateinit var portraitOption: TextView
     private lateinit var portraitCast: ImageView
     private lateinit var portraitFav: ImageView
+    private lateinit var portraitPlay: ImageView
     private lateinit var portraitPip: ImageView
     private lateinit var epgCloseButton: View
     private val landscapeParams = HashMap<View, FrameLayout.LayoutParams>()
@@ -709,7 +710,7 @@ class MainActivity : Activity() {
             }
 
             override fun onIsPlayingChanged(isPlaying: Boolean) {
-                if (vod != null) updateVodBar()
+                if (vod != null) updateVodBar() else updatePlayButton()
                 updatePipParams()
                 updatePhoneMedia()
             }
@@ -1208,8 +1209,6 @@ class MainActivity : Activity() {
         // only while the guide is folded away: brings it back
         portraitGuide = icon(R.drawable.ic_grid) { if (guideCollapsed) expandGuide() else collapseGuide() }
         add(portraitGuide)
-        // the grid button on the left, everything else on the right
-        portraitBar.addView(View(this), LinearLayout.LayoutParams(0, 1, 1f))
         portraitOption = text(13f, bold = true).apply {
             setCompoundDrawablesWithIntrinsicBounds(R.drawable.ic_swap, 0, 0, 0)
             compoundDrawablePadding = dp(4)
@@ -1223,6 +1222,8 @@ class MainActivity : Activity() {
         portraitFav = icon(R.drawable.ic_star_border) { toggleFavoriteCurrent() }
         portraitCast = icon(R.drawable.ic_cast) { castMenu() }
         portraitPip = icon(R.drawable.ic_pip) { enterPipNow(onlyIfPlaying = false) }
+        portraitPlay = icon(R.drawable.ic_pause) { toggleLivePause() }
+        add(portraitPlay)
         add(portraitCast)
         add(portraitPip)
         add(portraitFav)
@@ -1231,9 +1232,27 @@ class MainActivity : Activity() {
             // the lock is for the player: fold the guide away first
             if (!guideCollapsed && !locked) { collapseGuide(); main.postDelayed({ toggleLock() }, 320) } else toggleLock()
         }
-        add(portraitLock)
-        portraitBar.addView(icon(R.drawable.ic_settings) { openSettings() }, LinearLayout.LayoutParams(dp(36), dp(36)))
+        portraitBar.addView(portraitLock, LinearLayout.LayoutParams(dp(36), dp(36)))
         root.addView(portraitBar, FrameLayout.LayoutParams(-1, dp(52), Gravity.TOP))
+    }
+
+    /** Live channel: pause keeps the picture; play goes back to the live moment. */
+    private fun toggleLivePause() {
+        val p = player ?: return
+        if (p.playWhenReady && p.playbackState != Player.STATE_IDLE) {
+            p.playWhenReady = false
+        } else if (channels.isNotEmpty()) {
+            play(current)
+        }
+        updatePlayButton()
+    }
+
+    private fun updatePlayButton() {
+        if (!::portraitPlay.isInitialized) return
+        val p = player
+        val playing = p != null && p.playWhenReady && p.playbackState != Player.STATE_IDLE
+        portraitPlay.setImageResource(if (playing) R.drawable.ic_pause else R.drawable.ic_play)
+        portraitPlay.visibility = if (castingTo == null) View.VISIBLE else View.GONE
     }
 
     private fun updateFavButton() {
@@ -1257,6 +1276,7 @@ class MainActivity : Activity() {
         portraitCast.visibility = if (caster != null || remoteSender != null) View.VISIBLE else View.GONE
         portraitPip.visibility = if (pipAllowed && castingTo == null) View.VISIBLE else View.GONE
         updateFavButton()
+        updatePlayButton()
         portraitGuide.setColorFilter(if (guideCollapsed) Color.WHITE else ACCENT)
         markTabs(portraitTabViews, TAB_LIVE)
     }
@@ -2120,8 +2140,8 @@ class MainActivity : Activity() {
                 if (browser.visibility == View.VISIBLE) closeBrowser()
                 if (!portrait) showPanel()
             }
-            TAB_MOVIES -> { closeMore(); openBrowser(false) }
-            TAB_SERIES -> { closeMore(); openBrowser(true) }
+            TAB_MOVIES -> { closeMore(resume = false); openBrowser(false) }
+            TAB_SERIES -> { closeMore(resume = false); openBrowser(true) }
             TAB_MORE -> openMore()
         }
     }
@@ -2275,16 +2295,22 @@ class MainActivity : Activity() {
         (more.layoutParams as FrameLayout.LayoutParams).topMargin =
             if (portrait && portraitTabs.visibility == View.VISIBLE) portraitTabs.height else 0
         more.requestLayout()
+        // the channel stops while browsing the list (it comes back on leaving)
+        if (more.visibility != View.VISIBLE && castingTo == null && vod == null) stopPlayback()
         more.visibility = View.VISIBLE
         more.alpha = 0f
         more.animate().alpha(1f).setDuration(180).start()
         if (moreCat == null) showMoreCategories() else refreshMoreRows()
     }
 
-    private fun closeMore() {
+    private fun closeMore(resume: Boolean = true) {
         if (!::more.isInitialized || more.visibility != View.VISIBLE) return
         hideKeyboard()
         more.visibility = View.GONE
+        if (resume && castingTo == null && vod == null && browser.visibility != View.VISIBLE && channels.isNotEmpty()) {
+            shutter.visibility = View.VISIBLE
+            play(current)
+        }
         if (::portraitTabViews.isInitialized) markTabs(portraitTabViews, if (browser.visibility == View.VISIBLE) (if (browserSeries) TAB_SERIES else TAB_MOVIES) else TAB_LIVE)
         if (::browserTabs.isInitialized) markTabs(browserTabs, if (browserSeries) TAB_SERIES else TAB_MOVIES)
     }
@@ -2397,7 +2423,7 @@ class MainActivity : Activity() {
         )
         extraStreams[ch.url] = s
         setChannels(base + ch)
-        closeMore()
+        closeMore(resume = false)
         if (browser.visibility == View.VISIBLE) {
             hideKeyboard()
             browser.visibility = View.GONE
@@ -3976,9 +4002,18 @@ class MainActivity : Activity() {
         val h = root.height.takeIf { it > 0 } ?: resources.displayMetrics.heightPixels
         val rowH = dp(46)
         val maxList = if (vod != null) (h * 0.5f).toInt() - dp(90) else (h * 0.7f).toInt() - dp(90)
+        val listH = if (isTv) options.size * (rowH + 1) else {
+            // rows can take more than one line: measure them at the menu's width
+            val screenW = root.width.takeIf { it > 0 } ?: resources.displayMetrics.widthPixels
+            val w = minOf(dp(460), screenW - dp(32)) - dp(40)
+            val spec = View.MeasureSpec.makeMeasureSpec(w, View.MeasureSpec.EXACTLY)
+            val free = View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED)
+            options.indices.sumOf { i -> pickerAdapter.getView(i, null, pickerList).apply { measure(spec, free) }.measuredHeight + 1 }
+        }
         (pickerList.layoutParams as LinearLayout.LayoutParams).height =
-            (options.size * (rowH + 1)).coerceAtMost(maxList.coerceAtLeast(rowH * 2))
+            listH.coerceAtMost(maxList.coerceAtLeast(rowH * 2))
         (pickerBox.layoutParams as FrameLayout.LayoutParams).apply {
+            width = minOf(dp(460), (root.width.takeIf { it > 0 } ?: resources.displayMetrics.widthPixels) - dp(32))
             gravity = if (vod != null) Gravity.TOP or Gravity.CENTER_HORIZONTAL else Gravity.CENTER
             topMargin = if (vod != null) dp(24) else 0
         }
@@ -4807,10 +4842,15 @@ class MainActivity : Activity() {
             bar.addView(it, LinearLayout.LayoutParams(-2, dp(40)).apply { rightMargin = dp(2) })
         }
         bar.addView(View(this), LinearLayout.LayoutParams(0, 1, 1f))
-        fun icon(res: Int, action: () -> Unit) = iconButton(res, action).apply { setPadding(dp(7), dp(7), dp(7), dp(7)) }
-        if (onSearch != null) bar.addView(icon(R.drawable.ic_search, onSearch), LinearLayout.LayoutParams(dp(34), dp(34)))
-        if (onFilter != null) bar.addView(icon(R.drawable.ic_filter, onFilter), LinearLayout.LayoutParams(dp(34), dp(34)).apply { leftMargin = dp(2) })
-        bar.addView(icon(R.drawable.ic_settings) { openSettings() }, LinearLayout.LayoutParams(dp(34), dp(34)).apply { leftMargin = dp(2) })
+        fun icon(res: Int, action: () -> Unit) = iconButton(res, action).apply {
+            if (isTv) setPadding(dp(7), dp(7), dp(7), dp(7))
+            else { setPadding(dp(8), dp(8), dp(8), dp(8)); background = surfaceBg(0xE6101114.toInt(), 19, 0, 19) }
+        }
+        val s = if (isTv) dp(34) else dp(36)
+        val gap = if (isTv) dp(2) else dp(5)
+        if (onSearch != null) bar.addView(icon(R.drawable.ic_search, onSearch), LinearLayout.LayoutParams(s, s))
+        if (onFilter != null) bar.addView(icon(R.drawable.ic_filter, onFilter), LinearLayout.LayoutParams(s, s).apply { leftMargin = gap })
+        bar.addView(icon(R.drawable.ic_settings) { openSettings() }, LinearLayout.LayoutParams(s, s).apply { leftMargin = gap })
         return bar to tabs
     }
 
@@ -5555,7 +5595,7 @@ class MainActivity : Activity() {
             visibility = View.GONE
             setOnClickListener { closePicker() }
         }
-        pickerLayer.addView(pickerBox, FrameLayout.LayoutParams(dp(460), -2, Gravity.CENTER))
+        pickerLayer.addView(pickerBox, FrameLayout.LayoutParams(minOf(dp(460), resources.displayMetrics.widthPixels - dp(32)), -2, Gravity.CENTER))
         root.addView(pickerLayer, FrameLayout.LayoutParams(-1, -1))
 
         // Playlist setup screen
@@ -5874,10 +5914,18 @@ class MainActivity : Activity() {
         override fun getItem(position: Int): Any? = pickerOptions.getOrNull(position)
         override fun getItemId(position: Int) = position.toLong()
         override fun getView(position: Int, convertView: View?, parent: ViewGroup?): View {
-            val tv = (convertView as? TextView) ?: text(18f).apply {
+            val tv = (convertView as? TextView) ?: if (isTv) text(18f).apply {
                 setPadding(dp(12), 0, dp(12), 0)
                 gravity = Gravity.CENTER_VERTICAL
                 layoutParams = android.widget.AbsListView.LayoutParams(-1, dp(46))
+            } else text(16f).apply {
+                // phones: the whole text, on more lines when it is long
+                maxLines = 4
+                ellipsize = null
+                setPadding(dp(12), dp(11), dp(12), dp(11))
+                gravity = Gravity.CENTER_VERTICAL
+                minHeight = dp(46)
+                layoutParams = android.widget.AbsListView.LayoutParams(-1, -2)
             }
             val sel = position == pickerSelected
             tv.text = (if (pickerSelected >= 0) (if (sel) "●   " else "○   ") else "") + pickerOptions[position]
