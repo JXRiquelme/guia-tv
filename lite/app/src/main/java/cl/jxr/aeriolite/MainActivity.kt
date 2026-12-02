@@ -329,6 +329,11 @@ class MainActivity : Activity() {
             history.reload()
             later.reload()
             if (browser.visibility == View.VISIBLE) refreshContinue()
+            // "Mis canales" changed on another device (phones)
+            if (!isTv && !onboardingPending) {
+                val doc = Favorites.load(prefs)
+                if (doc != null && doc != favDoc && xtream() != null) applyFavorites(doc, startPlaying = channels.isEmpty())
+            }
         }
         downloads = Downloads(this, prefs)
         hiddenChannels = HashSet(prefs.getStringSet("hide_ch", emptySet()) ?: emptySet())
@@ -344,8 +349,10 @@ class MainActivity : Activity() {
             z(topButtons, 8); z(vodBar, 8); z(vodCenter, 8); z(statsView, 12)
             z(filterBox, 30); z(setup, 34); z(account, 34); z(pickerLayer, 40)
         }
-        val url = prefs.getString("list", "").orEmpty()
-        if (url.isEmpty()) showSetup(null) else start()
+        if (!isTv) startPhone() else {
+            val url = prefs.getString("list", "").orEmpty()
+            if (url.isEmpty()) showSetup(null) else start()
+        }
         main.postDelayed(ticker, 30_000)
     }
 
@@ -452,8 +459,12 @@ class MainActivity : Activity() {
             if (info.visibility == View.VISIBLE) updateInfo()
             if (epgBox.visibility == View.VISIBLE) epgView.invalidate()
             if (panel.visibility == View.VISIBLE) adapter.notifyDataSetChanged()
-            val g = File(filesDir, "guia.xml")
-            if (channels.isNotEmpty() && System.currentTimeMillis() - g.lastModified() > GUIDE_MAX_AGE) refreshGuide(true)
+            if (!isTv && favDoc != null) {
+                if (System.currentTimeMillis() - guideEngine.lastRefresh > 3 * 3600_000L) refreshGuide(false)
+            } else {
+                val g = File(filesDir, "guia.xml")
+                if (channels.isNotEmpty() && System.currentTimeMillis() - g.lastModified() > GUIDE_MAX_AGE) refreshGuide(true)
+            }
             main.postDelayed(this, 30_000)
         }
     }
@@ -546,6 +557,25 @@ class MainActivity : Activity() {
     }
 
     private fun refreshGuide(forceDownload: Boolean) {
+        // phones: the app builds the guide itself from the sources each channel uses
+        val doc = favDoc
+        if (!isTv && doc != null) {
+            if (guideBuilding) return
+            guideBuilding = true
+            val acc = xtream()
+            io.execute {
+                val map = try { guideEngine.build(doc, acc, forceDownload) } catch (e: Exception) { emptyMap() }
+                if (map.isNotEmpty()) cloud.setGuide(guideEngine.summary(map))
+                main.post {
+                    guideBuilding = false
+                    if (map.isNotEmpty() || guide.isEmpty()) guide = map
+                    if (::epgView.isInitialized) epgView.invalidate()
+                    adapter.notifyDataSetChanged()
+                    if (info.visibility == View.VISIBLE) updateInfo()
+                }
+            }
+            return
+        }
         val wanted = channels.mapNotNull { it.tvgId.ifEmpty { null } }.toSet()
         if (wanted.isEmpty()) return
         io.execute {
@@ -2192,11 +2222,26 @@ class MainActivity : Activity() {
                         setPadding(dp(6), dp(4), dp(6), dp(4))
                     }, LinearLayout.LayoutParams(dp(76), dp(44)))
                     addView(text(16f).apply { setPadding(dp(14), 0, 0, 0); maxLines = 2 }, LinearLayout.LayoutParams(0, -2, 1f))
+                    addView(text(14f, bold = true).apply {
+                        gravity = Gravity.CENTER
+                        setPadding(dp(12), dp(6), dp(12), dp(6))
+                        background = box(0x3DFFFFFF, 16)
+                        isFocusable = false
+                    }, LinearLayout.LayoutParams(-2, -2).apply { leftMargin = dp(8) })
                 }
                 val logo = v.getChildAt(0) as ImageView
                 logo.setImageDrawable(null)
                 if (row.icon.isNotEmpty()) logos.load(row.icon, logo)
                 (v.getChildAt(1) as TextView).text = row.name
+                val add = v.getChildAt(2) as TextView
+                if (isFavoriteStream(row.id)) {
+                    add.text = "✓"
+                    add.setOnClickListener(null)
+                    add.isClickable = false
+                } else {
+                    add.text = "＋ Agregar"
+                    add.setOnClickListener { addFavoriteFlow(row) }
+                }
                 return v
             }
             val c = row as Category
@@ -2350,6 +2395,332 @@ class MainActivity : Activity() {
         // upright: the usual "guide folded" look (picture, buttons and the channel card at the bottom)
         if (portrait) { stopGuideAnim(); commitGuide(open = false) }
         play(current)
+    }
+
+
+    // ---------------------------------------------------------------- "Mis canales" (phones)
+    // The channel list lives in the app and in the Google account (no M3U list): each channel keeps
+    // the server's channel numbers of its options and where its guide comes from. A new account
+    // starts with the default list. Android TV keeps its M3U list for now.
+
+    private var favDoc: FavDoc? = null
+    private val guideEngine by lazy { GuideEngine(filesDir) }
+    @Volatile private var guideBuilding = false
+    private var onboardingPending = false
+
+    private fun favorites(ch: Channel): Favorite? = if (isTv) null else favDoc?.channels?.firstOrNull { it.key == ch.tvgId }
+
+    private fun isFavoriteStream(id: String) = favDoc?.channels?.any { f -> f.options.any { it.stream == id } } == true
+
+    /** Phones: first start (Google account / server login) or straight to "Mis canales". */
+    private fun startPhone() {
+        // before "Mis canales" the server login could come inside the M3U list: keep it on its own
+        val cached = File(filesDir, "list.m3u")
+        if (cached.exists() && prefs.getString("xt_server", "").isNullOrEmpty()) {
+            XtreamAccount.fromPlaylist(cached.readText())?.takeIf { it.valid }?.let { a ->
+                prefs.edit().putString("xt_server", a.base).putString("xt_user", a.user).putString("xt_pass", a.pass).apply()
+            }
+        }
+        playlistAccount = null
+        if (xtream() == null) {
+            if (!prefs.getBoolean("onboarded", false)) showOnboarding()
+            else { onboardingPending = true; showAccount("Escribe los datos de tu servicio de TV (servidor, usuario y clave).") }
+            return
+        }
+        prefs.edit().putBoolean("onboarded", true).apply()
+        val doc = Favorites.load(prefs)
+        if (doc != null) { applyFavorites(doc, startPlaying = true); return }
+        showStatus("Cargando canales…")
+        io.execute {
+            val t = Favorites.fetchTemplate()
+            main.post {
+                if (t == null) { showStatus("No se pudo cargar la lista de canales. Revisa la conexión."); return@post }
+                hideStatus()
+                cloud.markChanged()
+                applyFavorites(Favorites.save(prefs, t), startPlaying = true)
+            }
+        }
+    }
+
+    private fun showOnboarding() {
+        onboardingPending = true
+        showPicker("TVOD\nInicia sesión con Google para tener tus canales, lo que estás viendo y Ver más tarde iguales en todos tus equipos.",
+            listOf("Iniciar sesión con Google", "Continuar sin cuenta"), -1) { pick ->
+            if (pick == 1) { showAccount("Escribe los datos de tu servicio de TV (servidor, usuario y clave)."); return@showPicker }
+            cloud.signIn(this) { error ->
+                when {
+                    error != null -> { Toast.makeText(this, error, Toast.LENGTH_LONG).show(); main.post { showOnboarding() } }
+                    cloud.signedIn -> main.postDelayed({
+                        // the account already has the server's login (from another device)? straight in
+                        if (xtream() != null) finishOnboarding()
+                        else showAccount("Escribe los datos de tu servicio de TV. Se guardan en tu cuenta para tus otros equipos.")
+                    }, 400)
+                    else -> main.post { showOnboarding() }
+                }
+            }
+        }
+    }
+
+    private fun finishOnboarding() {
+        onboardingPending = false
+        prefs.edit().putBoolean("onboarded", true).apply()
+        cloud.markChanged()
+        cloud.startWatching()
+        startPhone()
+    }
+
+    /** The player's channels from "Mis canales" (+ a channel opened from "Más canales", for now). */
+    private fun applyFavorites(doc: FavDoc, startPlaying: Boolean) {
+        val acc = xtream() ?: return
+        favDoc = doc
+        val extra = channels.filter { it.extra }
+        val list = Favorites.channels(doc, acc)
+        val playing = channels.getOrNull(current)
+        setChannels(list + extra.mapIndexed { i, c -> c.copy(number = list.size + i + 1) })
+        if (startPlaying) {
+            if (vod == null && browser.visibility != View.VISIBLE) play(startIndex()) else current = startIndex()
+        } else if (playing != null) {
+            channels.indexOfFirst { it.name == playing.name }.takeIf { it >= 0 }?.let { current = it }
+        }
+    }
+
+    private fun updateFavorites(change: (List<Favorite>) -> List<Favorite>) {
+        val doc = favDoc ?: return
+        val saved = Favorites.save(prefs, doc.copy(channels = change(doc.channels)))
+        cloud.markChanged()
+        applyFavorites(saved, startPlaying = false)
+    }
+
+    private fun updateDoc(change: (FavDoc) -> FavDoc) {
+        val doc = favDoc ?: return
+        val saved = Favorites.save(prefs, change(doc))
+        cloud.markChanged()
+        applyFavorites(saved, startPlaying = false)
+    }
+
+    private fun resetToDefault() {
+        io.execute {
+            val t = Favorites.fetchTemplate()
+            main.post {
+                if (t == null) { Toast.makeText(this, "No se pudo descargar la lista predeterminada.", Toast.LENGTH_LONG).show(); return@post }
+                val keep = favDoc
+                val saved = Favorites.save(prefs, t.copy(sources = keep?.sources ?: emptyMap(), sourceNames = keep?.sourceNames ?: emptyMap()))
+                cloud.markChanged()
+                applyFavorites(saved, startPlaying = true)
+                Toast.makeText(this, "Lista predeterminada restaurada.", Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
+
+    /** Text box in a dark dialog. */
+    private fun askText(title: String, initial: String, hint: String, done: (String) -> Unit) {
+        val input = EditText(this).apply {
+            setText(initial)
+            this.hint = hint
+            setSingleLine()
+            setSelection(text.length)
+        }
+        val wrap = FrameLayout(this).apply { setPadding(dp(20), dp(8), dp(20), 0); addView(input) }
+        android.app.AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+            .setTitle(title).setView(wrap)
+            .setPositiveButton("Aceptar") { _, _ -> done(input.text.toString().trim()) }
+            .setNegativeButton("Cancelar", null)
+            .show()
+        input.requestFocus()
+    }
+
+    /** Adds a channel of "Más canales" to "Mis canales", with the other signals of it the user picks. */
+    private fun addFavoriteFlow(s: LiveStream) {
+        val go = {
+            val base = Favorites.baseName(s.name)
+            val others = (moreAll ?: moreStreams).filter { it.id != s.id && base.isNotEmpty() && Favorites.baseName(it.name) == base }
+            val list = listOf(s) + others
+            val checked = BooleanArray(list.size) { it == 0 }
+            android.app.AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+                .setTitle("Opciones del canal (marca las señales que quieres)")
+                .setMultiChoiceItems(list.map { it.name + if (it.id == s.id) "  (elegido)" else "" }.toTypedArray(), checked) { _, i, v -> checked[i] = v }
+                .setPositiveButton("Siguiente") { _, _ ->
+                    val picked = list.filterIndexed { i, _ -> checked[i] }.ifEmpty { listOf(s) }
+                    askText("Nombre del canal", s.name.substringAfter("|").trim(), "Nombre") { name ->
+                        addFavorite(s, picked, name.ifEmpty { s.name })
+                    }
+                }
+                .setNegativeButton("Cancelar", null)
+                .show()
+        }
+        if (moreAll != null) go() else {
+            Toast.makeText(this, "Buscando otras señales del mismo canal…", Toast.LENGTH_SHORT).show()
+            loadAllLiveThen { go() }
+        }
+    }
+
+    private fun addFavorite(s: LiveStream, picked: List<LiveStream>, name: String) {
+        val doc = favDoc ?: return
+        var key = "x" + s.id
+        while (doc.channels.any { it.key == key }) key += "b"
+        val fav = Favorite(key, name, s.icon, picked.mapIndexed { i, o -> FavOption("Opción ${i + 1}", o.id) },
+            if (s.epgId.isEmpty()) emptyList() else listOf(FavEpg("srv", s.epgId, 0)))
+        // a channel opened from "Más canales" that is now in the list: drop the temporary copy
+        setChannels(channels.filter { !(it.extra && it.name == s.name) })
+        updateFavorites { it + fav }
+        refreshMoreRows()
+        Toast.makeText(this, "$name agregado a tus canales.", Toast.LENGTH_SHORT).show()
+        // no guide in the server for it: look for the same name in the built-in sources
+        val acc = xtream()
+        io.execute {
+            val m = try { guideEngine.autoMatch(name, favDoc, acc) } catch (e: Exception) { null } ?: return@execute
+            main.post { updateFavorites { l -> l.map { if (it.key == key && m !in it.epg) it.copy(epg = it.epg + m) else it } } }
+        }
+    }
+
+    private fun loadAllLiveThen(then: () -> Unit) {
+        val acc = xtream() ?: return
+        io.execute {
+            val r = runCatching { Xtream.liveStreams(acc, null) }
+            main.post {
+                r.onSuccess { moreAll = it.filter { s -> s.categoryId !in adultCatIds }; then() }
+                    .onFailure { Toast.makeText(this, "No se pudo cargar la lista del servidor.", Toast.LENGTH_LONG).show() }
+            }
+        }
+    }
+
+    private fun streamName(id: String) = moreAll?.firstOrNull { it.id == id }?.name ?: "Señal $id"
+
+    /** Edit one of "Mis canales": name, options, guide, order, remove. */
+    private fun openChannelEditor(key: String) {
+        val f = favDoc?.channels?.firstOrNull { it.key == key } ?: return
+        if (moreAll == null) loadAllLiveThen { }
+        val guideText = f.epg.firstOrNull()?.let { "${Favorites.sourceName(it.src, favDoc)} · ${it.id}" } ?: "sin guía"
+        showPicker("Editar: ${f.name}", listOf(
+            "Nombre:  ${f.name}",
+            "Opciones (${f.options.size})",
+            "Agregar otra señal…",
+            "Guía:  $guideText",
+            "Buscar programación…",
+            "Subir en la lista",
+            "Bajar en la lista",
+            "Quitar de mis canales",
+        ), -1) { pick ->
+            when (pick) {
+                0 -> askText("Nombre del canal", f.name, "Nombre") { n ->
+                    if (n.isNotEmpty()) updateFavorites { l -> l.map { if (it.key == key) it.copy(name = n) else it } }
+                    main.post { openChannelEditor(key) }
+                }
+                1 -> main.post { editOptions(key) }
+                2 -> askText("Agregar señal", f.name, "Nombre de la señal en el servidor") { q -> pickStream(key, q) }
+                3 -> main.post { editGuide(key) }
+                4 -> askText("Buscar programación", f.name, "Nombre del canal en la guía") { q -> searchGuide(key, q) }
+                5, 6 -> {
+                    updateFavorites { l ->
+                        val i = l.indexOfFirst { it.key == key }
+                        val j = (i + if (pick == 5) -1 else 1).coerceIn(0, l.size - 1)
+                        if (i < 0 || i == j) l else l.toMutableList().apply { add(j, removeAt(i)) }
+                    }
+                    main.post { openChannelEditor(key) }
+                }
+                7 -> showPicker("¿Quitar ${f.name} de tus canales?", listOf("Quitar", "Cancelar"), -1) { c ->
+                    if (c == 0) updateFavorites { l -> l.filter { it.key != key } }
+                }
+            }
+        }
+    }
+
+    private fun editOptions(key: String) {
+        val f = favDoc?.channels?.firstOrNull { it.key == key } ?: return
+        showPicker("Opciones de ${f.name}", f.options.mapIndexed { i, o -> "Opción ${i + 1}:  ${streamName(o.stream)}" }, -1) { i ->
+            showPicker("Opción ${i + 1}", listOf("Subir", "Bajar", "Quitar"), -1) { a ->
+                updateFavorites { l -> l.map { c ->
+                    if (c.key != key) c else {
+                        val o = c.options.toMutableList()
+                        when (a) {
+                            0 -> if (i > 0) o.add(i - 1, o.removeAt(i))
+                            1 -> if (i < o.size - 1) o.add(i + 1, o.removeAt(i))
+                            2 -> if (o.size > 1) o.removeAt(i)
+                        }
+                        c.copy(options = o)
+                    }
+                } }
+                main.post { editOptions(key) }
+            }
+        }
+    }
+
+    private fun pickStream(key: String, query: String) {
+        val go = {
+            val q = Search.normalize(query)
+            val hits = (moreAll ?: emptyList()).filter { it.searchKey.contains(q) }.take(60)
+            if (hits.isEmpty()) Toast.makeText(this, "No se encontró en el servidor.", Toast.LENGTH_SHORT).show()
+            else showPicker("Agregar como opción", hits.map { it.name }, -1) { i ->
+                updateFavorites { l -> l.map { if (it.key == key) it.copy(options = it.options + FavOption("", hits[i].id)) else it } }
+                main.post { editOptions(key) }
+            }
+        }
+        if (moreAll != null) go() else loadAllLiveThen { go() }
+    }
+
+    private fun editGuide(key: String) {
+        val f = favDoc?.channels?.firstOrNull { it.key == key } ?: return
+        if (f.epg.isEmpty()) { askText("Buscar programación", f.name, "Nombre del canal en la guía") { q -> searchGuide(key, q) }; return }
+        showPicker("Guía de ${f.name}\nSe usa la primera que tenga programación.",
+            f.epg.map { "${Favorites.sourceName(it.src, favDoc)} · ${it.id}" + if (it.offset != 0) "  (${if (it.offset > 0) "+" else ""}${it.offset} min)" else "" }, -1) { i ->
+            showPicker(f.epg[i].id, listOf("Usar primero", "Atrasar 30 min", "Adelantar 30 min", "Quitar"), -1) { a ->
+                updateFavorites { l -> l.map { c ->
+                    if (c.key != key) c else {
+                        val e = c.epg.toMutableList()
+                        when (a) {
+                            0 -> e.add(0, e.removeAt(i))
+                            1 -> e[i] = e[i].copy(offset = e[i].offset + 30)
+                            2 -> e[i] = e[i].copy(offset = e[i].offset - 30)
+                            3 -> e.removeAt(i)
+                        }
+                        c.copy(epg = e)
+                    }
+                } }
+                refreshGuide(false)
+                main.post { editGuide(key) }
+            }
+        }
+    }
+
+    private fun searchGuide(key: String, query: String) {
+        if (query.isBlank()) return
+        val doc = favDoc
+        val acc = xtream()
+        showStatus("Buscando programación…")
+        io.execute {
+            val hits = try { guideEngine.search(query, doc, acc) { m -> main.post { showStatus(m) } } } catch (e: Exception) { emptyList() }
+            main.post {
+                hideStatus()
+                if (hits.isEmpty()) { Toast.makeText(this, "No se encontró en las fuentes de guía.", Toast.LENGTH_LONG).show(); return@post }
+                showPicker("Elige la programación", hits.map { "${it.name}  ·  ${Favorites.sourceName(it.src, favDoc)}" }, -1) { i ->
+                    val e = FavEpg(hits[i].src, hits[i].id, 0)
+                    updateFavorites { l -> l.map { if (it.key == key) it.copy(epg = listOf(e) + it.epg.filter { x -> x.src != e.src || x.id != e.id }) else it } }
+                    refreshGuide(false)
+                    Toast.makeText(this, "Guía asignada.", Toast.LENGTH_SHORT).show()
+                }
+            }
+        }
+    }
+
+    private fun openGuideSources() {
+        val list = Favorites.sources(favDoc, xtream())
+        showPicker("Fuentes de guía", list.map { s -> s.name + if (Favorites.builtin.any { it.key == s.key }) "  (incluida)" else "" } + "＋ Agregar una fuente…", -1) { i ->
+            if (i == list.size) {
+                askText("Dirección de la guía (XMLTV, .xml o .xml.gz)", "https://", "https://…") { url ->
+                    if (!url.startsWith("http") || url.length < 12) return@askText
+                    askText("Nombre de la fuente", "", "Por ejemplo: México") { name ->
+                        val k = "u" + System.currentTimeMillis() / 1000
+                        updateDoc { it.copy(sources = it.sources + (k to url), sourceNames = it.sourceNames + (k to name.ifEmpty { url })) }
+                        main.post { openGuideSources() }
+                    }
+                }
+            } else {
+                val s = list[i]
+                if (Favorites.builtin.none { it.key == s.key }) showPicker(s.name, listOf("Quitar esta fuente", "Cancelar"), -1) { c ->
+                    if (c == 0) updateDoc { it.copy(sources = it.sources - s.key, sourceNames = it.sourceNames - s.key) }
+                }
+            }
+        }
     }
 
     // ---------------------------------------------------------------- movies & series browser
@@ -3422,12 +3793,16 @@ class MainActivity : Activity() {
             }
             return
         }
-        if (ch.alts.isEmpty()) {
+        val fav = favorites(ch)
+        if (ch.alts.isEmpty() && fav == null) {
             Toast.makeText(this, "Este canal tiene una sola opción.", Toast.LENGTH_SHORT).show()
             return
         }
         main.removeCallbacks(hideInfo)
-        showPicker(ch.name, ch.options.map { it.label }, altIndex(ch)) { pick ->
+        // phones: the channel's options + "Editar canal…" for "Mis canales"
+        val labels = ch.options.map { it.label } + (if (fav != null) listOf("Editar canal…") else emptyList())
+        showPicker(ch.name, labels, altIndex(ch)) { pick ->
+            if (fav != null && pick == ch.options.size) { main.post { openChannelEditor(fav.key) }; return@showPicker }
             if (pick != altIndex(ch)) {
                 prefs.edit().putInt("alt_" + ch.name, pick).apply()
                 player?.stop()
@@ -3468,10 +3843,14 @@ class MainActivity : Activity() {
             "Idioma del audio:  $audio",
             "Subtítulos:  $subs",
             "Cuenta de películas y series",
-            "Cambiar dirección de la lista",
+            if (isTv) "Cambiar dirección de la lista" else "Fuentes de guía",
             google,
             "Diagnóstico (datos técnicos en pantalla):  ${if (statsOn) "Activado" else "Desactivado"}",
-        ) + (if (isTv) emptyList() else listOf("Quitar rayas en movimiento (entrelazado):  ${deintNames[prefs.getInt("deint", 0)]}")), -1) { pick ->
+        ) + (if (isTv) emptyList() else listOf(
+            "Quitar rayas en movimiento (entrelazado):  ${deintNames[prefs.getInt("deint", 0)]}",
+            "Editar este canal" + (channels.getOrNull(current)?.let { ":  ${it.name}" } ?: ""),
+            "Volver a la lista predeterminada de canales",
+        )), -1) { pick ->
             when (pick) {
                 4 -> openGoogleAccount()
                 5 -> toggleStats()
@@ -3491,7 +3870,11 @@ class MainActivity : Activity() {
                     openSettings()
                 }
                 2 -> { pendingSeries = false; hidePanel(); browser.visibility = View.GONE; showAccount(null) }
-                3 -> { hidePanel(); browser.visibility = View.GONE; showSetup(null) }
+                3 -> if (isTv) { hidePanel(); browser.visibility = View.GONE; showSetup(null) } else openGuideSources()
+                7 -> channels.getOrNull(current)?.let { ch -> favorites(ch)?.let { openChannelEditor(it.key) } }
+                8 -> showPicker("¿Volver a la lista predeterminada?\nTus canales se reemplazan por la lista inicial.", listOf("Volver a la lista predeterminada", "Cancelar"), -1) { c ->
+                    if (c == 0) resetToDefault()
+                }
             }
         }
     }
@@ -4241,6 +4624,8 @@ class MainActivity : Activity() {
         cats = emptyList()
         account.visibility = View.GONE
         hideKeyboard()
+        if (onboardingPending) { finishOnboarding(); return }
+        if (!isTv && favDoc == null) { startPhone(); return }
         openBrowser(pendingSeries)
     }
 

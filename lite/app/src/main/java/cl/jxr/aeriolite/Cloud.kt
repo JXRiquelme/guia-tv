@@ -43,7 +43,8 @@ class Cloud(private val prefs: SharedPreferences, private val onRemoteApplied: (
 
     private val watcher = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
         if (applying || key == null || !signedIn) return@OnSharedPreferenceChangeListener
-        if (key == "history" || key == "later" || key.startsWith("alt_")) markDirty()
+        if (key == "history" || key == "later" || key.startsWith("alt_") || key == "favorites" ||
+            key == "xt_server" || key == "xt_user" || key == "xt_pass") markDirty()
     }
 
     init { prefs.registerOnSharedPreferenceChangeListener(watcher) }
@@ -137,6 +138,28 @@ class Cloud(private val prefs: SharedPreferences, private val onRemoteApplied: (
 
     private val pushTask = Runnable { io.execute { record { push() } } }
 
+    /** "Mis canales" or the server login changed here. */
+    fun markChanged() { if (signedIn && configured) markDirty() }
+
+    /** The table may not have the newer columns yet ("Mis canales", server login, guide):
+     *  then everything else keeps syncing as before. */
+    @Volatile private var extrasOk: Boolean? = null
+
+    /** Compact guide for the other devices (Roku); sent on its own, it doesn't count as a change. */
+    fun setGuide(g: JSONObject) {
+        if (!signedIn || !configured) return
+        io.execute {
+            try {
+                if (extrasOk == null) fetch()
+                if (extrasOk != true) return@execute
+                val user = prefs.getString("cloud_user", null) ?: return@execute
+                post("/rest/v1/user_data?on_conflict=user_id", JSONArray().put(JSONObject().put("user_id", user).put("guide", g)),
+                    "resolution=merge-duplicates,return=minimal")
+            } catch (e: Exception) {
+            }
+        }
+    }
+
     private fun markDirty() {
         dirty = true
         prefs.edit().putBoolean("cloud_dirty", true).apply()
@@ -182,12 +205,22 @@ class Cloud(private val prefs: SharedPreferences, private val onRemoteApplied: (
     }
 
     private fun fetch(): JSONObject? {
+        if (extrasOk != false) {
+            try {
+                val a = JSONArray(get("/rest/v1/user_data?select=history,later,channel_options,favorites,xtream,updated_at"))
+                extrasOk = true
+                return if (a.length() > 0) a.getJSONObject(0) else null
+            } catch (e: Exception) {
+                extrasOk = false
+            }
+        }
         val a = JSONArray(get("/rest/v1/user_data?select=history,later,channel_options,updated_at"))
         return if (a.length() > 0) a.getJSONObject(0) else null
     }
 
     private fun push() {
         val user = prefs.getString("cloud_user", null) ?: return
+        if (extrasOk == null) try { fetch() } catch (e: Exception) { }
         val now = java.text.SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'", java.util.Locale.US)
             .apply { timeZone = java.util.TimeZone.getTimeZone("UTC") }.format(java.util.Date())
         val body = JSONArray().put(local().put("user_id", user).put("updated_at", now))
@@ -200,10 +233,17 @@ class Cloud(private val prefs: SharedPreferences, private val onRemoteApplied: (
     private fun local(): JSONObject {
         val options = JSONObject()
         prefs.all.forEach { (k, v) -> if (k.startsWith("alt_") && v is Int) options.put(k.removePrefix("alt_"), v) }
-        return JSONObject()
+        val o = JSONObject()
             .put("history", JSONArray(prefs.getString("history", "[]")))
             .put("later", JSONArray(prefs.getString("later", "[]")))
             .put("channel_options", options)
+        if (extrasOk == true) {
+            prefs.getString("favorites", null)?.let { runCatching { o.put("favorites", JSONObject(it)) } }
+            val base = prefs.getString("xt_server", "").orEmpty()
+            if (base.isNotEmpty()) o.put("xtream", JSONObject().put("base", base)
+                .put("user", prefs.getString("xt_user", "")).put("pass", prefs.getString("xt_pass", "")))
+        }
+        return o
     }
 
     /** Union of both sides: newest position per title, every "ver más tarde", cloud options first. */
@@ -233,8 +273,15 @@ class Cloud(private val prefs: SharedPreferences, private val onRemoteApplied: (
         }
         val options = mine.optJSONObject("channel_options") ?: JSONObject()
         remote.optJSONObject("channel_options")?.let { r -> r.keys().forEach { options.put(it, r.get(it)) } }
-        return JSONObject().put("history", history).put("later", later).put("channel_options", options)
+        val out = JSONObject().put("history", history).put("later", later).put("channel_options", options)
             .put("updated_at", remote.optString("updated_at"))
+        // "Mis canales": the newer copy wins; the server login: this device's if it has one
+        val rf = remote.optJSONObject("favorites")
+        val mf = mine.optJSONObject("favorites")
+        val f = if (mf != null && (rf == null || mf.optDouble("updated", 0.0) >= rf.optDouble("updated", 0.0))) mf else rf
+        f?.let { out.put("favorites", it) }
+        (mine.optJSONObject("xtream") ?: remote.optJSONObject("xtream"))?.let { out.put("xtream", it) }
+        return out
     }
 
     private fun apply(doc: JSONObject) {
@@ -246,6 +293,14 @@ class Cloud(private val prefs: SharedPreferences, private val onRemoteApplied: (
             prefs.all.keys.filter { it.startsWith("alt_") }.forEach { e.remove(it) }
             doc.optJSONObject("channel_options")?.let { o -> o.keys().forEach { e.putInt("alt_$it", o.optInt(it)) } }
             if (doc.optString("updated_at").isNotEmpty()) e.putString("cloud_stamp", doc.optString("updated_at"))
+            doc.optJSONObject("favorites")?.let { f ->
+                val mineUpdated = prefs.getString("favorites", null)?.let { runCatching { JSONObject(it).optDouble("updated", 0.0) }.getOrNull() } ?: -1.0
+                if (f.optJSONArray("channels")?.length() ?: 0 > 0 && f.optDouble("updated", 0.0) >= mineUpdated) e.putString("favorites", f.toString())
+            }
+            doc.optJSONObject("xtream")?.let { x ->
+                if (prefs.getString("xt_server", "").isNullOrEmpty() && x.optString("base").startsWith("http"))
+                    e.putString("xt_server", x.optString("base")).putString("xt_user", x.optString("user")).putString("xt_pass", x.optString("pass"))
+            }
             e.apply()
             applying = false
             onRemoteApplied()

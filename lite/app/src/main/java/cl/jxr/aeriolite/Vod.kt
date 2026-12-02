@@ -21,6 +21,8 @@ data class XtreamAccount(val base: String, val user: String, val pass: String) {
     }
 
     fun liveUrl(id: String, ext: String) = "$root/live/${enc(user)}/${enc(pass)}/$id.$ext"
+    /** The server's own program guide (every channel). */
+    fun xmltvUrl() = "$root/xmltv.php?username=${enc(user)}&password=${enc(pass)}"
     fun movieUrl(id: String, ext: String) = "$root/movie/${enc(user)}/${enc(pass)}/$id.${ext.ifBlank { "mp4" }}"
     fun episodeUrl(id: String, ext: String) = "$root/series/${enc(user)}/${enc(pass)}/$id.${ext.ifBlank { "mp4" }}"
 
