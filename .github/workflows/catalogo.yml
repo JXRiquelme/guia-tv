@@ -69,6 +69,15 @@ jobs:
                       print("live", ext, "error", type(e).__name__, getattr(e, "code", ""))
           except Exception as e:
               print("prueba live error", type(e).__name__)
+          try:
+              import time, gzip
+              t=time.time(); x=get(f"{base}/xmltv.php?{auth}")
+              print("xmltv bytes", len(x), "seg", round(time.time()-t,1), "gzip", len(gzip.compress(x)))
+              for code in ("cl","ar","es"):
+                  t=time.time(); y=get("https://epgshare01.online/epgshare01/epg_ripper_%s1.xml.gz" % code.upper())
+                  print("epgshare", code, len(y), "descomprimido", len(gzip.decompress(y)), "seg", round(time.time()-t,1))
+          except Exception as e:
+              print("tamaños error", type(e).__name__)
           open("resultado.txt","w").write("\n".join(out) + "\n")
           print("coincidencias:", len(out))
           PY
