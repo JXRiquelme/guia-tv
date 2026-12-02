@@ -16,7 +16,8 @@ enum GridEntry: Identifiable, Hashable {
 }
 
 enum GridMode { case category, continueAll, laterAll, downloadsAll, search }
-enum Tab: Int { case live = 0, movies = 1, series = 2 }
+enum Tab: Int { case live = 0, movies = 1, series = 2, more = 3 }
+enum Onboarding { case welcome, account }
 
 /// All app state and behaviour. Lives on the main thread.
 final class AppModel: ObservableObject {
@@ -29,6 +30,23 @@ final class AppModel: ObservableObject {
 
     // Live
     @Published var channels: [Channel] = []
+    // "Mis canales" (favorites) and "Más canales"
+    @Published var favDoc: FavDoc?
+    @Published var extraStream: LiveStream?
+    @Published var onboarding: Onboarding?
+    @Published var moreOpen = false
+    @Published var moreCats: [Category] = []
+    @Published var moreCat: String?
+    @Published var moreStreams: [LiveStream] = []
+    @Published var moreAll: [LiveStream]?
+    @Published var moreAllLoading = false
+    @Published var moreQuery = ""
+    @Published var moreMessage: String?
+    @Published var editingKey: String?
+    @Published var showSources = false
+    @Published var guideVersion = 0
+    var moreCache: [String: [LiveStream]] = [:]
+    var adultCats: Set<String> = []
     @Published var current = 0
     @Published var guide: [String: [Program]] = [:]
     @Published var status: String?
@@ -142,6 +160,12 @@ final class AppModel: ObservableObject {
             self.history = Store.load("history", [Watch].self) ?? []
             self.later = Store.load("later", [VodItem].self) ?? []
             self.altVersion += 1
+            // "Mis canales" changed on another device
+            if let doc = Favorites.load(), doc != self.favDoc, self.xtream() != nil, self.onboarding == nil {
+                let first = self.channels.isEmpty
+                self.applyFavorites(doc, keepPlaying: !first)
+                if first { self.play(self.startIndex()) }
+            }
         }
         Cloud.shared.refresh()
 
@@ -160,10 +184,25 @@ final class AppModel: ObservableObject {
         clockTimer = Timer.scheduledTimer(withTimeInterval: 30, repeats: true) { [weak self] _ in
             guard let self = self else { return }
             self.now = Date()
-            if let f = self.guideFile, let age = try? f.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate,
-               Date().timeIntervalSince(age) > 3 * 3600 { self.refreshGuide(force: true) }
+            if Date().timeIntervalSince(GuideEngine.shared.lastRefresh ?? .distantPast) > 3 * 3600 { self.refreshGuide(force: false) }
         }
-        if listURL.isEmpty { openSetup(nil) } else { start() }
+        // Before "Mis canales" the account could come inside the M3U list: keep it on its own.
+        playlistAccount = XtreamAccount.fromPlaylist((try? String(contentsOf: listFile, encoding: .utf8)) ?? "")
+        if let a = xtream(), Store.load("xtream", XtreamAccount.self) == nil { Store.save("xtream", a, sync: false) }
+        if UserDefaults.standard.bool(forKey: "onboarded") || xtream() != nil {
+            UserDefaults.standard.set(true, forKey: "onboarded")
+            startFavorites()
+        } else {
+            onboarding = .welcome
+        }
+    }
+
+    /// First start done (Google account and/or the server's login).
+    func finishOnboarding() {
+        UserDefaults.standard.set(true, forKey: "onboarded")
+        onboarding = nil
+        Cloud.shared.markDirty()
+        startFavorites()
     }
 
     // MARK: - Live data
@@ -172,6 +211,12 @@ final class AppModel: ObservableObject {
     private var guideFile: URL? { Store.cacheDir.appendingPathComponent("guia.xml") }
 
     func start() {
+        showSetup = false
+        startFavorites()
+    }
+
+    /// Old M3U list start (kept for reference; "Mis canales" replaced it).
+    func startFromList() {
         showSetup = false
         let text = (try? String(contentsOf: listFile, encoding: .utf8)) ?? ""
         let cached = Playlist.parse(text)
@@ -187,7 +232,7 @@ final class AppModel: ObservableObject {
         }
     }
 
-    private func startIndex() -> Int {
+    func startIndex() -> Int {
         // Reopens on the last channel watched (its chosen option is remembered per channel).
         if let last = UserDefaults.standard.string(forKey: "last_channel"),
            let i = channels.firstIndex(where: { $0.name == last }) { return i }
@@ -228,6 +273,14 @@ final class AppModel: ObservableObject {
     }
 
     func refreshGuide(force: Bool) {
+        // the app builds the guide itself from the sources each channel uses
+        if let doc = favDoc {
+            GuideEngine.shared.refresh(doc: doc, acc: xtream(), force: force) { [weak self] map in
+                guard let self = self else { return }
+                if !map.isEmpty || self.guide.isEmpty { self.guide = map }
+            }
+            return
+        }
         let wanted = Set(channels.map { $0.tvgId }.filter { !$0.isEmpty })
         guard !wanted.isEmpty, let file = guideFile else { return }
         let age = (try? file.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate).map { Date().timeIntervalSince($0) } ?? .infinity
@@ -780,10 +833,12 @@ final class AppModel: ObservableObject {
     func tab(_ t: Tab) {
         switch t {
         case .live:
+            if moreOpen { closeMore() }
             if browserOpen { closeBrowser() }
             if !showPanel { togglePanel() }
-        case .movies: openBrowser(series: false)
-        case .series: openBrowser(series: true)
+        case .movies: closeMore(); openBrowser(series: false)
+        case .series: closeMore(); openBrowser(series: true)
+        case .more: openMore()
         }
     }
 
@@ -1117,7 +1172,7 @@ final class AppModel: ObservableObject {
             NSApp.keyWindow?.toggleFullScreen(nil)
             return true
         }
-        if showSetup || showAccount || showSettings || filterKind != nil { return false }
+        if showSetup || showAccount || showSettings || filterKind != nil || onboarding != nil || moreOpen || editingKey != nil { return false }
         if showEPG {
             switch code {
             case up: epgMove(row: -1)
@@ -1182,7 +1237,9 @@ final class AppModel: ObservableObject {
     }
 
     func back() {
+        if onboarding != nil { return }
         if showSettings { showSettings = false }
+        else if moreOpen { closeMore() }
         else if filterKind != nil { closeFilter() }
         else if showAccount { showAccount = false; if !browserOpen && vod == nil { play(current) } }
         else if showSetup, !channels.isEmpty { showSetup = false; play(current) }

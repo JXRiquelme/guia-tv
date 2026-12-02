@@ -130,6 +130,17 @@ final class GuideParser: NSObject, XMLParserDelegate {
         to = now.addingTimeInterval(36 * 3600)
     }
 
+    /// Big files are read from disk as they go (not loaded whole).
+    static func parse(file: URL, wanted: Set<String>) -> [String: [Program]] {
+        let delegate = GuideParser(wanted: wanted, now: Date())
+        guard let parser = XMLParser(contentsOf: file) else { return [:] }
+        parser.delegate = delegate
+        parser.parse()
+        var map = delegate.result
+        for (k, v) in map { map[k] = v.sorted { $0.start < $1.start } }
+        return map
+    }
+
     static func parse(data: Data, wanted: Set<String>) -> [String: [Program]] {
         let delegate = GuideParser(wanted: wanted, now: Date())
         let parser = XMLParser(data: data)
@@ -230,6 +241,10 @@ struct XtreamAccount: Codable, Equatable {
         return s
     }
 
+    /// A live channel of the server (the app builds the address; the lists only keep the number).
+    func liveURL(_ id: String) -> String { "\(root)/live/\(enc(user))/\(enc(pass))/\(id).ts" }
+    /// The server's own program guide (every channel).
+    var xmltvURL: String { "\(root)/xmltv.php?username=\(enc(user))&password=\(enc(pass))" }
     func movieURL(_ id: String, _ ext: String) -> String { "\(root)/movie/\(enc(user))/\(enc(pass))/\(id).\(ext.isEmpty ? "mp4" : ext)" }
     func episodeURL(_ id: String, _ ext: String) -> String { "\(root)/series/\(enc(user))/\(enc(pass))/\(id).\(ext.isEmpty ? "mp4" : ext)" }
 

@@ -184,12 +184,19 @@ struct RootView: View {
                 }
                 if app.airplayNotice { AirPlayNotice() }
                 if app.browserOpen { BrowserView().transition(.opacity) }
+                if app.moreOpen { MoreChannelsView().transition(.opacity) }
                 if app.filterKind != nil { FilterView() }
                 if app.showAccount { AccountView() }
                 if app.showSettings { SettingsView() }
                 if app.showSetup { SetupView() }
+                if app.onboarding != nil { OnboardingView() }
             }
+            .sheet(isPresented: Binding(get: { app.editingKey != nil }, set: { if !$0 { app.editingKey = nil } })) {
+                ChannelEditorView(key: app.editingKey ?? "").environmentObject(app)
+            }
+            .sheet(isPresented: $app.showSources) { GuideSourcesView().environmentObject(app) }
             .animation(.easeOut(duration: 0.2), value: app.browserOpen)
+            .animation(.easeOut(duration: 0.2), value: app.moreOpen)
             .animation(.easeOut(duration: 0.18), value: app.showInfo)
             .animation(.easeOut(duration: 0.18), value: app.showTopButtons)
             .animation(.easeOut(duration: 0.22), value: app.showVodBar)
@@ -265,12 +272,12 @@ struct TopTabs: View {
     let active: Tab
     var body: some View {
         HStack(spacing: 6) {
-            ForEach([Tab.live, .movies, .series], id: \.rawValue) { t in
+            ForEach([Tab.live, .movies, .series, .more], id: \.rawValue) { t in
                 Button { app.tab(t) } label: {
-                    Text(["Canales", "Películas", "Series"][t.rawValue])
+                    Text(["Canales", "Películas", "Series", "Más canales"][t.rawValue])
                         .font(.system(size: 15, weight: .bold))
                         .foregroundColor(t == active ? .white : Theme.muted)
-                        .frame(width: 96, height: 36)
+                        .frame(width: t == .more ? 118 : 96, height: 36)
                         .background(t == active ? Color.white.opacity(0.18) : Color.clear)
                         .clipShape(Capsule())
                         .contentShape(Rectangle())
@@ -318,11 +325,21 @@ struct SidePanel: View {
                                        playing: app.vod == nil && ch.number == app.currentChannel?.number)
                                 .id(i)
                                 .onTapGesture { app.playChannel(ch) }
-                                .contextMenu { Button("Ocultar canal") { app.toggleHidden(channel: ch.name) } }
+                                .contextMenu {
+                                    if let f = app.favorite(for: ch) {
+                                        Button("Editar canal…") { app.editingKey = f.key }
+                                        Button("Subir") { app.moveFavorite(f.key, by: -1) }
+                                        Button("Bajar") { app.moveFavorite(f.key, by: 1) }
+                                        Button("Quitar de mis canales") { app.removeFavorite(f.key) }
+                                        Divider()
+                                    }
+                                    Button("Ocultar canal") { app.toggleHidden(channel: ch.name) }
+                                }
                         }
                         SettingsRow(title: "Configuración: idioma y subtítulos") { app.showSettings = true }
                         SettingsRow(title: "Cuenta de películas y series") { app.pendingSeries = false; app.showAccount = true }
-                        SettingsRow(title: "Cambiar dirección de la lista") { app.openSetup(nil) }
+                        SettingsRow(title: "Más canales del servidor") { app.openMore() }
+                        SettingsRow(title: "Fuentes de guía") { app.showSources = true }
                     }
                 }
                 .onAppear { proxy.scrollTo(app.panelSelection, anchor: .center) }
@@ -1116,6 +1133,7 @@ struct AirPlayNotice: View {
 
 struct SettingsView: View {
     @EnvironmentObject var app: AppModel
+    @State private var confirmReset = false
     var body: some View {
         ZStack {
             Color.black.opacity(0.4).onTapGesture { app.showSettings = false }
@@ -1141,7 +1159,8 @@ struct SettingsView: View {
                     .font(.system(size: 13)).foregroundColor(Theme.muted).fixedSize(horizontal: false, vertical: true)
                 Divider().opacity(0.4)
                 SettingsRow(title: "Cuenta de películas y series") { app.showSettings = false; app.pendingSeries = false; app.showAccount = true }
-                SettingsRow(title: "Cambiar dirección de la lista") { app.showSettings = false; app.openSetup(nil) }
+                SettingsRow(title: "Fuentes de guía") { app.showSettings = false; app.showSources = true }
+                SettingsRow(title: "Volver a la lista predeterminada de canales") { confirmReset = true }
                 Divider().opacity(0.4)
                 GoogleAccountRow()
                 HStack { Spacer(); Button("Listo") { app.showSettings = false }.keyboardShortcut(.defaultAction) }
@@ -1149,6 +1168,12 @@ struct SettingsView: View {
             .foregroundColor(.white)
             .padding(26).frame(width: 500)
             .glass(26, dark: 0.45)
+        }
+        .alert("¿Volver a la lista predeterminada?", isPresented: $confirmReset) {
+            Button("Volver", role: .destructive) { app.showSettings = false; app.resetToDefault() }
+            Button("Cancelar", role: .cancel) {}
+        } message: {
+            Text("Tus canales se reemplazan por la lista inicial. Las fuentes de guía que agregaste se mantienen.")
         }
     }
 }

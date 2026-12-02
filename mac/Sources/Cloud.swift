@@ -145,13 +145,56 @@ final class Cloud: NSObject, ObservableObject, ASWebAuthenticationPresentationCo
         try push()
     }
 
+    /// The account's table may not have the newer columns yet ("Mis canales", server login, guide):
+    /// then everything else keeps syncing as before.
+    private var extrasOK: Bool?
+
     private func fetch() throws -> [String: Any]? {
+        if extrasOK != false {
+            do {
+                let a = try json(request("/rest/v1/user_data?select=history,later,channel_options,favorites,xtream,updated_at", method: "GET", auth: true)) as? [[String: Any]]
+                extrasOK = true
+                return a?.first
+            } catch {
+                extrasOK = false
+            }
+        }
         let a = try json(request("/rest/v1/user_data?select=history,later,channel_options,updated_at", method: "GET", auth: true)) as? [[String: Any]]
         return a?.first
     }
 
+    // MARK: Guide for the other devices (Roku): sent on its own, it doesn't count as a change of the lists
+
+    private var pendingGuide: [String: Any]?
+
+    func setGuide(_ g: [String: Any]) {
+        guard signedIn, configured else { return }
+        queue.async { [weak self] in
+            guard let self = self else { return }
+            self.pendingGuide = g
+            if self.extrasOK == nil { _ = try? self.fetch() }
+            guard self.extrasOK == true, let user = self.d.string(forKey: "cloud_user"), let guide = self.pendingGuide else { return }
+            if let body = try? JSONSerialization.data(withJSONObject: [["user_id": user, "guide": guide]]),
+               (try? self.request("/rest/v1/user_data?on_conflict=user_id", method: "POST", auth: true, body: body,
+                                  prefer: "resolution=merge-duplicates,return=minimal")) != nil {
+                self.pendingGuide = nil
+            }
+        }
+    }
+
+    private static func favoritesDict() -> Any? {
+        guard let doc = Favorites.load(), let data = try? JSONEncoder().encode(doc) else { return nil }
+        return try? JSONSerialization.jsonObject(with: data)
+    }
+
+    private static func xtreamDict() -> Any? {
+        guard let a = Store.load("xtream", XtreamAccount.self), a.valid else { return nil }
+        return ["base": a.base, "user": a.user, "pass": a.pass]
+    }
+
     private func push() throws {
         guard let user = d.string(forKey: "cloud_user") else { return }
+        if extrasOK == nil { _ = try? fetch() }
         var doc = local()
         doc["user_id"] = user
         let f = ISO8601DateFormatter()
@@ -199,7 +242,12 @@ final class Cloud: NSObject, ObservableObject, ASWebAuthenticationPresentationCo
         for (k, v) in d.dictionaryRepresentation() where k.hasPrefix("alt_") {
             if let n = v as? Int { options[String(k.dropFirst(4))] = n }
         }
-        return ["history": history, "later": later, "channel_options": options]
+        var out: [String: Any] = ["history": history, "later": later, "channel_options": options]
+        if extrasOK == true {
+            if let f = Self.favoritesDict() { out["favorites"] = f }
+            if let x = Self.xtreamDict() { out["xtream"] = x }
+        }
+        return out
     }
 
     private func merge(_ remote: [String: Any]) -> [String: Any] {
@@ -226,7 +274,13 @@ final class Cloud: NSObject, ObservableObject, ASWebAuthenticationPresentationCo
         }
         var options = (mine["channel_options"] as? [String: Any]) ?? [:]
         for (k, v) in (remote["channel_options"] as? [String: Any]) ?? [:] { options[k] = v }
-        return ["history": Array(history), "later": later, "channel_options": options, "updated_at": remote["updated_at"] ?? ""]
+        var out: [String: Any] = ["history": Array(history), "later": later, "channel_options": options, "updated_at": remote["updated_at"] ?? ""]
+        // "Mis canales": the newer copy wins; the server login: this Mac's if it has one
+        let rf = remote["favorites"] as? [String: Any], mf = mine["favorites"] as? [String: Any]
+        let ru = (rf?["updated"] as? NSNumber)?.doubleValue ?? 0, mu = (mf?["updated"] as? NSNumber)?.doubleValue ?? 0
+        if let f = (mu >= ru ? mf : rf) ?? rf ?? mf { out["favorites"] = f }
+        if let x = mine["xtream"] ?? remote["xtream"] { out["xtream"] = x }
+        return out
     }
 
     private func apply(_ doc: [String: Any]) {
@@ -253,6 +307,15 @@ final class Cloud: NSObject, ObservableObject, ASWebAuthenticationPresentationCo
             for k in self.d.dictionaryRepresentation().keys where k.hasPrefix("alt_") { self.d.removeObject(forKey: k) }
             for (k, v) in (doc["channel_options"] as? [String: Any]) ?? [:] {
                 if let n = (v as? NSNumber)?.intValue { self.d.set(n, forKey: "alt_" + k) }
+            }
+            if let f = doc["favorites"] as? [String: Any], let data = try? JSONSerialization.data(withJSONObject: f),
+               let remote = try? JSONDecoder().decode(FavDoc.self, from: data), !remote.channels.isEmpty,
+               remote.updated >= (Favorites.load()?.updated ?? 0) {
+                Favorites.save(remote, sync: false)
+            }
+            if Store.load("xtream", XtreamAccount.self) == nil, let x = doc["xtream"] as? [String: Any] {
+                let a = XtreamAccount(base: x["base"] as? String ?? "", user: x["user"] as? String ?? "", pass: x["pass"] as? String ?? "")
+                if a.valid { Store.save("xtream", a, sync: false) }
             }
             if let s = doc["updated_at"] as? String, !s.isEmpty { self.d.set(s, forKey: "cloud_stamp") }
             self.onApplied?()
