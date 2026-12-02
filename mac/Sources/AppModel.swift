@@ -186,6 +186,26 @@ final class AppModel: ObservableObject {
             self.now = Date()
             if Date().timeIntervalSince(GuideEngine.shared.lastRefresh ?? .distantPast) > 3 * 3600 { self.refreshGuide(force: false) }
         }
+        // Automatic test runs (CI screenshots): -xtreamJSON '{…}' -show more|editor|panel|sources
+        let args = ProcessInfo.processInfo.arguments
+        if let i = args.firstIndex(of: "-xtreamJSON"), i + 1 < args.count, let data = args[i + 1].data(using: .utf8),
+           let acc = try? JSONDecoder().decode(XtreamAccount.self, from: data), acc.valid {
+            Store.save("xtream", acc, sync: false)
+        }
+        if let i = args.firstIndex(of: "-show"), i + 1 < args.count {
+            let what = args[i + 1]
+            DispatchQueue.main.asyncAfter(deadline: .now() + 12) { [weak self] in
+                guard let self = self else { return }
+                switch what {
+                case "more": self.openMore()
+                case "editor": self.editingKey = self.favDoc?.channels.first?.key
+                case "sources": self.showSources = true
+                case "panel": self.openPanel()
+                case "epg": self.openEPG()
+                default: break
+                }
+            }
+        }
         // Before "Mis canales" the account could come inside the M3U list: keep it on its own.
         playlistAccount = XtreamAccount.fromPlaylist((try? String(contentsOf: listFile, encoding: .utf8)) ?? "")
         if let a = xtream(), Store.load("xtream", XtreamAccount.self) == nil { Store.save("xtream", a, sync: false) }

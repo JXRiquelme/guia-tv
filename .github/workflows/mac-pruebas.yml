@@ -1,0 +1,53 @@
+name: Probar TVOD para Mac (capturas)
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  probar:
+    runs-on: macos-15-intel
+    steps:
+      - uses: actions/checkout@v4
+      - name: Instalar mpv
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: "1"
+          HOMEBREW_NO_INSTALL_CLEANUP: "1"
+        run: brew install mpv dylibbundler
+      - name: Compilar
+        run: bash mac/build.sh
+      - name: Capturas
+        env:
+          SRC: ${{ secrets.SERVER_XMLTV_URL }}
+        run: |
+          set +x
+          APP="mac/build/AerioTV Lite.app/Contents/MacOS/AerioLite"
+          ACC=$(python3 -c "
+          import os, json, urllib.parse
+          u = urllib.parse.urlparse(os.environ['SRC']); q = dict(urllib.parse.parse_qsl(u.query))
+          print(json.dumps({'base': f'{u.scheme}://{u.netloc}', 'user': q.get('username',''), 'pass': q.get('password','')}))")
+          mkdir -p capturas
+          shot() { # nombre, espera, argumentos…
+            name=$1; wait=$2; shift 2
+            defaults delete cl.jxr.aeriolite >/dev/null 2>&1 || true
+            "$APP" "$@" >/dev/null 2>&1 &
+            pid=$!
+            sleep "$wait"
+            screencapture -x "capturas/$name.png" || true
+            kill $pid 2>/dev/null; sleep 2
+          }
+          shot 1-inicio 10
+          shot 2-canal 60 -xtreamJSON "$ACC"
+          shot 3-mas-canales 40 -xtreamJSON "$ACC" -show more
+          shot 4-editor 40 -xtreamJSON "$ACC" -show editor
+          shot 5-lista 50 -xtreamJSON "$ACC" -show panel
+          shot 6-guia 70 -xtreamJSON "$ACC" -show epg
+          ls -la capturas
+          cd capturas && zip -q ../capturas-mac.zip *.png
+      - name: Subir capturas
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: win-pruebas
+          files: capturas-mac.zip
