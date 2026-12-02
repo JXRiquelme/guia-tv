@@ -11,6 +11,8 @@ jobs:
     runs-on: macos-15-intel
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 50
       - name: Instalar mpv
         env:
           HOMEBREW_NO_AUTO_UPDATE: "1"
@@ -40,9 +42,19 @@ jobs:
           }
           # primer inicio, sin cuenta: lo que diga el programa (no hay datos de la cuenta aquí)
           defaults delete cl.jxr.aeriolite >/dev/null 2>&1 || true
-          ( lldb --batch -o "process launch" -o "bt 30" -o "register read rip" -o "disassemble -p -c 4" -o "kill" -- "$APP" > inicio.log 2>&1 & ); sleep 25
-          pkill -f lldb || true; pkill -f AerioLite || true; sleep 1
-          grep -vE "https?://" inicio.log | tail -80 || true
+          "$APP" > inicio.log 2>&1 &
+          sleep 8; kill $! 2>/dev/null || true; sleep 1
+          echo "--- salida nueva:"; grep -vE "https?://" inicio.log | tail -40 || true
+          echo "--- versión anterior (OLD):"
+          git fetch -q --depth 50 origin main || true
+          git worktree add -q /tmp/old 85090a43b3a056f86f37faeeac58dd9167a7eff6 && (cd /tmp/old && bash mac/build.sh >/dev/null 2>&1) && echo compilada
+          OLDAPP="/tmp/old/mac/build/AerioTV Lite.app/Contents/MacOS/AerioLite"
+          defaults delete cl.jxr.aeriolite >/dev/null 2>&1 || true
+          "$OLDAPP" > old.log 2>&1 &
+          oldpid=$!
+          sleep 8
+          if kill -0 $oldpid 2>/dev/null; then echo "anterior: sigue abierta"; kill $oldpid; else echo "anterior: se cerró"; fi
+          grep -vE "https?://" old.log | tail -20 || true
           ls ~/Library/Logs/DiagnosticReports/ /Library/Logs/DiagnosticReports/ 2>/dev/null | tail -20 || true
           f=$(ls -t ~/Library/Logs/DiagnosticReports/*AerioLite* 2>/dev/null | head -1)
           [ -n "$f" ] && grep -vE "https?://" "$f" | head -120 || true
