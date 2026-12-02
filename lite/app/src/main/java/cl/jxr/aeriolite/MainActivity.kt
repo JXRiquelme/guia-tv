@@ -332,7 +332,7 @@ class MainActivity : Activity() {
             later.reload()
             if (browser.visibility == View.VISIBLE) refreshContinue()
             // "Mis canales" changed on another device (phones)
-            if (!isTv && !onboardingPending) {
+            if (!onboardingPending) {
                 val doc = Favorites.load(prefs)
                 if (doc != null && doc != favDoc && xtream() != null) applyFavorites(doc, startPlaying = channels.isEmpty())
             }
@@ -351,10 +351,7 @@ class MainActivity : Activity() {
             z(topButtons, 8); z(vodBar, 8); z(vodCenter, 8); z(statsView, 12)
             z(filterBox, 30); z(setup, 34); z(account, 34); z(pickerLayer, 40)
         }
-        if (!isTv) startPhone() else {
-            val url = prefs.getString("list", "").orEmpty()
-            if (url.isEmpty()) showSetup(null) else start()
-        }
+        startPhone()
         main.postDelayed(ticker, 30_000)
     }
 
@@ -461,7 +458,7 @@ class MainActivity : Activity() {
             if (info.visibility == View.VISIBLE) updateInfo()
             if (epgBox.visibility == View.VISIBLE) epgView.invalidate()
             if (panel.visibility == View.VISIBLE) adapter.notifyDataSetChanged()
-            if (!isTv && favDoc != null) {
+            if (favDoc != null) {
                 if (System.currentTimeMillis() - guideEngine.lastRefresh > 3 * 3600_000L) refreshGuide(false)
             } else {
                 val g = File(filesDir, "guia.xml")
@@ -561,7 +558,7 @@ class MainActivity : Activity() {
     private fun refreshGuide(forceDownload: Boolean) {
         // phones: the app builds the guide itself from the sources each channel uses
         val doc = favDoc
-        if (!isTv && doc != null) {
+        if (doc != null) {
             if (guideBuilding) return
             guideBuilding = true
             val acc = xtream()
@@ -2183,7 +2180,7 @@ class MainActivity : Activity() {
             setBackgroundColor(Color.BLACK)
             isClickable = true
             visibility = View.GONE
-            setPadding(dp(16), dp(6), dp(16), 0)
+            if (isTv) setPadding(dp(56), dp(24), dp(56), dp(12)) else setPadding(dp(16), dp(6), dp(16), 0)
         }
         val head = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
         val back = text(24f, bold = true).apply {
@@ -2232,7 +2229,13 @@ class MainActivity : Activity() {
             setOnItemClickListener { _, _, pos, _ ->
                 when (val row = moreRows.getOrNull(pos)) {
                     is Category -> openMoreCategory(row)
-                    is LiveStream -> playExtra(row)
+                    is LiveStream -> if (!isTv) playExtra(row) else {
+                        // TV (remote control): watch it or add it from a menu
+                        val inList = isFavoriteStream(row.id)
+                        showPicker(row.name, listOf("Ver ahora", if (inList) "Ya está en tus canales" else "Agregar a mis canales…"), -1) { a ->
+                            if (a == 0) playExtra(row) else if (!inList) main.post { addFavoriteFlow(row) }
+                        }
+                    }
                 }
             }
         }
@@ -2277,7 +2280,8 @@ class MainActivity : Activity() {
                     add.isClickable = false
                 } else {
                     add.text = "＋ Agregar"
-                    add.setOnClickListener { addFavoriteFlow(row) }
+                    if (isTv) { add.setOnClickListener(null); add.isClickable = false }
+                    else add.setOnClickListener { addFavoriteFlow(row) }
                 }
                 return v
             }
@@ -2289,9 +2293,9 @@ class MainActivity : Activity() {
     }
 
     private fun openMore() {
-        if (isTv) return
         if (xtream() == null) { showAccount(null); return }
-        markTabs(portraitTabViews, TAB_MORE)
+        if (isTv) { hidePanel(); hideInfo.run() }
+        if (::portraitTabViews.isInitialized) markTabs(portraitTabViews, TAB_MORE)
         if (::browserTabs.isInitialized) markTabs(browserTabs, TAB_MORE)
         // below the tabs when upright (they stay usable), full screen when sideways
         (more.layoutParams as FrameLayout.LayoutParams).topMargin =
@@ -2303,6 +2307,7 @@ class MainActivity : Activity() {
         more.alpha = 0f
         more.animate().alpha(1f).setDuration(180).start()
         if (moreCat == null) showMoreCategories() else refreshMoreRows()
+        if (isTv) main.post { moreList.requestFocus() }
     }
 
     private fun closeMore(resume: Boolean = true) {
@@ -2315,6 +2320,9 @@ class MainActivity : Activity() {
         }
         if (::portraitTabViews.isInitialized) markTabs(portraitTabViews, if (browser.visibility == View.VISIBLE) (if (browserSeries) TAB_SERIES else TAB_MOVIES) else TAB_LIVE)
         if (::browserTabs.isInitialized) markTabs(browserTabs, if (browserSeries) TAB_SERIES else TAB_MOVIES)
+        if (isTv) {
+            if (browser.visibility == View.VISIBLE) grid.requestFocus() else root.requestFocus()
+        }
     }
 
     private fun moreBack() {
@@ -2452,7 +2460,7 @@ class MainActivity : Activity() {
     @Volatile private var guideBuilding = false
     private var onboardingPending = false
 
-    private fun favorites(ch: Channel): Favorite? = if (isTv) null else favDoc?.channels?.firstOrNull { it.key == ch.tvgId }
+    private fun favorites(ch: Channel): Favorite? = favDoc?.channels?.firstOrNull { it.key == ch.tvgId }
 
     /** Streams of the channels opened from "Más canales" (to add them with the star). */
     private val extraStreams = HashMap<String, LiveStream>()
@@ -3442,7 +3450,7 @@ class MainActivity : Activity() {
         return super.dispatchKeyEvent(event)
     }
 
-    private fun overlayOpen() = setup.visibility == View.VISIBLE || account.visibility == View.VISIBLE ||
+    private fun overlayOpen() = (::more.isInitialized && more.visibility == View.VISIBLE) || setup.visibility == View.VISIBLE || account.visibility == View.VISIBLE ||
         browser.visibility == View.VISIBLE || filterBox.visibility == View.VISIBLE || pickerLayer.visibility == View.VISIBLE ||
         (epgBox.visibility == View.VISIBLE && !portrait)
 
@@ -3850,10 +3858,21 @@ class MainActivity : Activity() {
         if (isTv) {
             // TV: the channel's options, plus the playback mode for this channel
             main.removeCallbacks(hideInfo)
-            val labels = ch.options.map { it.label } + "Reproducción: ${codecModeNames[codecModeOf(ch)]}"
+            val fav = favorites(ch)
+            val extras = when {
+                fav != null -> listOf("Editar canal…", "Quitar de mis canales")
+                ch.extra && favDoc != null -> listOf("Agregar a mis canales…")
+                else -> emptyList()
+            }
+            val first = ch.options.size
+            val labels = ch.options.map { it.label } + extras + "Reproducción: ${codecModeNames[codecModeOf(ch)]}"
             showPicker(ch.name, labels, altIndex(ch)) { pick ->
                 when {
                     pick == labels.size - 1 -> main.post { chooseCodecMode(ch) }
+                    pick >= first -> when (labels[pick]) {
+                        "Editar canal…" -> main.post { openChannelEditor(fav!!.key) }
+                        else -> main.post { toggleFavoriteCurrent() }
+                    }
                     pick != altIndex(ch) -> {
                         prefs.edit().putInt("alt_" + ch.name, pick).apply()
                         player?.stop()
@@ -3915,18 +3934,19 @@ class MainActivity : Activity() {
             "Idioma del audio:  $audio",
             "Subtítulos:  $subs",
             "Cuenta de películas y series",
-            if (isTv) "Cambiar dirección de la lista" else "Fuentes de guía",
+            "Fuentes de guía",
             google,
             "Diagnóstico (datos técnicos en pantalla):  ${if (statsOn) "Activado" else "Desactivado"}",
-        ) + (if (isTv) emptyList() else listOf(
-            "Quitar rayas en movimiento (entrelazado):  ${deintNames[prefs.getInt("deint", 0)]}",
+        ) + listOf(
+            if (isTv) "Reproducción de este canal" else "Quitar rayas en movimiento (entrelazado):  ${deintNames[prefs.getInt("deint", 0)]}",
             "Editar este canal" + (channels.getOrNull(current)?.let { ":  ${it.name}" } ?: ""),
             "Volver a la lista predeterminada de canales",
-        )), -1) { pick ->
+        ), -1) { pick ->
             when (pick) {
                 4 -> openGoogleAccount()
                 5 -> toggleStats()
-                6 -> showPicker("Quitar rayas en movimiento", deintNames.toList(), prefs.getInt("deint", 0)) { d ->
+                6 -> if (isTv) channels.getOrNull(current)?.let { ch -> main.post { chooseCodecMode(ch) } } else
+                    showPicker("Quitar rayas en movimiento", deintNames.toList(), prefs.getInt("deint", 0)) { d ->
                     prefs.edit().putInt("deint", d).apply()
                     reopenPlayer()
                     openSettings()
@@ -3942,7 +3962,7 @@ class MainActivity : Activity() {
                     openSettings()
                 }
                 2 -> { pendingSeries = false; hidePanel(); browser.visibility = View.GONE; showAccount(null) }
-                3 -> if (isTv) { hidePanel(); browser.visibility = View.GONE; showSetup(null) } else openGuideSources()
+                3 -> openGuideSources()
                 7 -> channels.getOrNull(current)?.let { ch -> favorites(ch)?.let { openChannelEditor(it.key) } }
                 8 -> showPicker("¿Volver a la lista predeterminada?\nTus canales se reemplazan por la lista inicial.", listOf("Volver a la lista predeterminada", "Cancelar"), -1) { c ->
                     if (c == 0) resetToDefault()
@@ -4607,7 +4627,8 @@ class MainActivity : Activity() {
     private fun showPanel() {
         closePicker(restoreFocus = false)
         if (channels.isEmpty()) {
-            showSetup(null)
+            // "Mis canales" still loading (or no server login yet)
+            if (xtream() == null) startPhone()
             return
         }
         hideInfo.run()
@@ -4706,7 +4727,7 @@ class MainActivity : Activity() {
         account.visibility = View.GONE
         hideKeyboard()
         if (onboardingPending) { finishOnboarding(); return }
-        if (!isTv && favDoc == null) { startPhone(); return }
+        if (favDoc == null) { startPhone(); return }
         openBrowser(pendingSeries)
     }
 
@@ -4827,7 +4848,7 @@ class MainActivity : Activity() {
             gravity = Gravity.CENTER_VERTICAL
         }
         // phones also get "Más canales" (the provider's whole list, by its categories)
-        val labels = if (isTv) listOf("Canales", "Películas", "Series") else listOf("Canales", "Películas", "Series", "Más canales")
+        val labels = listOf("Canales", "Películas", "Series", "Más canales")
         val tabs = labels.mapIndexed { i, label ->
             text(if (isTv) 15f else 14f, bold = true).apply {
                 this.text = label
@@ -4838,7 +4859,10 @@ class MainActivity : Activity() {
                 setOnClickListener { onTab(i) }
             }
         }
-        if (isTv) tabs.forEach { bar.addView(it, LinearLayout.LayoutParams(dp(84), dp(40)).apply { rightMargin = dp(4) }) }
+        if (isTv) tabs.forEach {
+            it.setPadding(dp(11), 0, dp(11), 0)
+            bar.addView(it, LinearLayout.LayoutParams(-2, dp(40)).apply { rightMargin = dp(3) })
+        }
         else tabs.forEach {
             it.setPadding(dp(10), 0, dp(10), 0)
             bar.addView(it, LinearLayout.LayoutParams(-2, dp(40)).apply { rightMargin = dp(2) })
@@ -5289,7 +5313,7 @@ class MainActivity : Activity() {
                         pendingSeries = false
                         showAccount(null)
                     }
-                    else -> showSetup(null)
+                    else -> { hidePanel(); openGuideSources() }
                 }
             }
         }
@@ -5297,7 +5321,7 @@ class MainActivity : Activity() {
         panel.addView(text(13f, HINT).apply {
             this.text = "OK: ver  ·  Atrás: cerrar  ·  ▲▼ en pantalla cambia canal"
         })
-        root.addView(panel, FrameLayout.LayoutParams(dp(400), -1, Gravity.START).apply {
+        root.addView(panel, FrameLayout.LayoutParams(dp(if (isTv) 500 else 400), -1, Gravity.START).apply {
             if (GLASS) setMargins(dp(10), dp(10), 0, dp(10))
         })
 
@@ -5590,7 +5614,7 @@ class MainActivity : Activity() {
             }
         }
         pickerBox.addView(pickerList, LinearLayout.LayoutParams(-1, -2))
-        if (!isTv) buildMore()
+        buildMore()
         pickerLayer = FrameLayout(this).apply {
             setBackgroundColor(0x55000000)
             isClickable = true
@@ -5703,7 +5727,7 @@ class MainActivity : Activity() {
                 }
                 position == shown.size -> fillRow(row, "⚙", "", "Configuración", "Idioma del audio y subtítulos")
                 position == shown.size + 1 -> fillRow(row, "⚙", "", "Cuenta de películas y series", "")
-                else -> fillRow(row, "⚙", "", "Cambiar dirección de la lista", "")
+                else -> fillRow(row, "⚙", "", "Fuentes de guía", "De dónde sale la programación")
             }
             return row
         }
