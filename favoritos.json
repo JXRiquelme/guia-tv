@@ -1,0 +1,2024 @@
+{
+ "version": 1,
+ "sources": {
+  "cl": "https://epgshare01.online/epgshare01/epg_ripper_CL1.xml.gz",
+  "ar": "https://epgshare01.online/epgshare01/epg_ripper_AR1.xml.gz",
+  "es": "https://epgshare01.online/epgshare01/epg_ripper_ES1.xml.gz",
+  "dtv": "https://epgshare01.online/epgshare01/epg_ripper_DIRECTVSPORTS1.xml.gz",
+  "srv": "provider"
+ },
+ "channels": [
+  {
+   "name": "Canal 13",
+   "tvgId": "canal13",
+   "logo": "http://www.tmsimg.com/assets/s65729_h3_aa.png",
+   "options": [
+    {
+     "label": "Opción 1",
+     "stream": "379615"
+    },
+    {
+     "label": "Opción 2 (FHD)",
+     "stream": "379616"
+    },
+    {
+     "label": "Opción 3",
+     "stream": "819480"
+    },
+    {
+     "label": "Opción 4 (SD)",
+     "stream": "379614"
+    }
+   ],
+   "epg": [
+    {
+     "src": "cl",
+     "id": "Canal.13.de.Chile.cl",
+     "offset": 0
+    },
+    {
+     "src": "srv",
+     "id": "C13AAH",
+     "offset": 0
+    }
+   ]
+  },
+  {
+   "name": "T13",
+   "tvgId": "t13",
+   "logo": "http://www.tmsimg.com/assets/s111424_ll_h3_aa.png",
+   "options": [
+    {
+     "label": "Opción 1",
+     "stream": "379617"
+    }
+   ],
+   "epg": [
+    {
+     "src": "srv",
+     "id": "C13T13",
+     "offset": 0
+    }
+   ]
+  },
+  {
+   "name": "13C",
+   "tvgId": "13c",
+   "logo": "http://www.tmsimg.com/assets/s104613_ll_h3_aa.png",
+   "options": [
+    {
+     "label": "Opción 1",
+     "stream": "379621"
+    },
+    {
+     "label": "Opción 2 (SD)",
+     "stream": "379620"
+    }
+   ],
+   "epg": [
+    {
+     "src": "srv",
+     "id": "C13CABH",
+     "offset": 0
+    }
+   ]
+  },
+  {
+   "name": "Chilevisión",
+   "tvgId": "chv",
+   "logo": "http://www.tmsimg.com/assets/s16206_ll_h3_ab.png",
+   "options": [
+    {
+     "label": "Opción 1",
+     "stream": "379623"
+    },
+    {
+     "label": "Opción 2 (FHD)",
+     "stream": "379624"
+    },
+    {
+     "label": "Opción 3 (SD)",
+     "stream": "379622"
+    }
+   ],
+   "epg": [
+    {
+     "src": "cl",
+     "id": "Canal.Chilevisión.(CHV).cl",
+     "offset": 0
+    },
+    {
+     "src": "srv",
+     "id": "CHIVHD",
+     "offset": 0
+    }
+   ]
+  },
+  {
+   "name": "Mega",
+   "tvgId": "mega",
+   "logo": "http://www.tmsimg.com/assets/s16527_ll_h3_ac.png",
+   "options": [
+    {
+     "label": "Opción 1",
+     "stream": "379627"
+    },
+    {
+     "label": "Opción 2 (FHD)",
+     "stream": "379628"
+    },
+    {
+     "label": "Opción 3 (SD)",
+     "stream": "379626"
+    }
+   ],
+   "epg": [
+    {
+     "src": "cl",
+     "id": "Canal.Mega.(Chile).cl",
+     "offset": 0
+    },
+    {
+     "src": "srv",
+     "id": "MEGAHD",
+     "offset": 0
+    }
+   ]
+  },
+  {
+   "name": "TVN",
+   "tvgId": "tvn",
+   "logo": "http://www.tmsimg.com/assets/s16526_ll_h3_aa.png",
+   "options": [
+    {
+     "label": "Opción 1",
+     "stream": "379634"
+    },
+    {
+     "label": "Opción 2 (FHD)",
+     "stream": "379635"
+    },
+    {
+     "label": "Opción 3 (SD)",
+     "stream": "379633"
+    }
+   ],
+   "epg": [
+    {
+     "src": "cl",
+     "id": "Canal.TVN.(Chile).cl",
+     "offset": 0
+    },
+    {
+     "src": "srv",
+     "id": "TVNHA",
+     "offset": 0
+    }
+   ]
+  },
+  {
+   "name": "La Red",
+   "tvgId": "lared",
+   "logo": "https://upload.wikimedia.org/wikipedia/commons/6/63/Logotipo_de_La_Red_(2019-2021).png",
+   "options": [
+    {
+     "label": "Opción 1",
+     "stream": "379637"
+    },
+    {
+     "label": "Opción 2 (FHD)",
+     "stream": "379638"
+    },
+    {
+     "label": "Opción 3 (SD)",
+     "stream": "379636"
+    }
+   ],
+   "epg": [
+    {
+     "src": "cl",
+     "id": "Canal.La.Red.(Chile).cl",
+     "offset": 0
+    },
+    {
+     "src": "srv",
+     "id": "REDCD",
+     "offset": 0
+    }
+   ]
+  },
+  {
+   "name": "TV+",
+   "tvgId": "tvmas",
+   "logo": "http://www.tmsimg.com/assets/s50336_ll_h3_ab.png",
+   "options": [
+    {
+     "label": "Opción 1",
+     "stream": "379643"
+    },
+    {
+     "label": "Opción 2 (FHD)",
+     "stream": "379644"
+    },
+    {
+     "label": "Opción 3",
+     "stream": "819477"
+    },
+    {
+     "label": "Opción 4 (SD)",
+     "stream": "379642"
+    }
+   ],
+   "epg": [
+    {
+     "src": "srv",
+     "id": "TVMAS",
+     "offset": 0
+    }
+   ]
+  },
+  {
+   "name": "24 Horas",
+   "tvgId": "24horas",
+   "logo": "https://upload.wikimedia.org/wikipedia/commons/thumb/6/6b/Logotipo_del_Canal_24_Horas.png/1280px-Logotipo_del_Canal_24_Horas.png",
+   "options": [
+    {
+     "label": "Opción 1",
+     "stream": "379649"
+    },
+    {
+     "label": "Opción 2 (FHD)",
+     "stream": "379650"
+    },
+    {
+     "label": "Opción 3 (SD)",
+     "stream": "379648"
+    }
+   ],
+   "epg": [
+    {
+     "src": "cl",
+     "id": "Canal.24.Horas.(Chile).cl",
+     "offset": 0
+    },
+    {
+     "src": "srv",
+     "id": "C24HCHD",
+     "offset": 0
+    }
+   ]
+  },
+  {
+   "name": "CNN Chile",
+   "tvgId": "cnnchile",
+   "logo": "http://www.tmsimg.com/assets/s104408_ll_h3_aa.png",
+   "options": [
+    {
+     "label": "Opción 1",
+     "stream": "216131"
+    },
+    {
+     "label": "Opción 2 (FHD)",
+     "stream": "216132"
+    },
+    {
+     "label": "Opción 3 (FHD)",
+     "stream": "379652"
+    },
+    {
+     "label": "Opción 4",
+     "stream": "216130"
+    },
+    {
+     "label": "Opción 5",
+     "stream": "379651"
+    }
+   ],
+   "epg": [
+    {
+     "src": "cl",
+     "id": "Canal.CNN.Chile.cl",
+     "offset": 0
+    },
+    {
+     "src": "srv",
+     "id": "CNNCH",
+     "offset": 0
+    }
+   ]
+  },
+  {
+   "name": "ETC TV",
+   "tvgId": "etc",
+   "logo": "http://www.tmsimg.com/assets/s47485_ll_h3_aa.png",
+   "options": [
+    {
+     "label": "Opción 1",
+     "stream": "379656"
+    },
+    {
+     "label": "Opción 2 (FHD)",
+     "stream": "379657"
+    },
+    {
+     "label": "Opción 3",
+     "stream": "78048"
+    },
+    {
+     "label": "Opción 4 (SD)",
+     "stream": "379655"
+    }
+   ],
+   "epg": [
+    {
+     "src": "srv",
+     "id": "ETCHD",
+     "offset": 0
+    }
+   ]
+  },
+  {
+   "name": "Telemundo",
+   "tvgId": "telemundo",
+   "logo": "http://www.tmsimg.com/assets/s102862_ll_h3_aa.png",
+   "options": [
+    {
+     "label": "Opción 1",
+     "stream": "82168"
+    },
+    {
+     "label": "Opción 2",
+     "stream": "82167"
+    }
+   ],
+   "epg": [
+    {
+     "src": "cl",
+     "id": "Canal.Telemundo.(Chile).cl",
+     "offset": 0
+    },
+    {
+     "src": "srv",
+     "id": "CABTELE",
+     "offset": 0
+    }
+   ]
+  },
+  {
+   "name": "A&E",
+   "tvgId": "ae",
+   "logo": "http://www.tmsimg.com/assets/s10035_ll_h3_ab.png",
+   "options": [
+    {
+     "label": "Opción 1",
+     "stream": "13469"
+    },
+    {
+     "label": "Opción 2",
+     "stream": "13468"
+    },
+    {
+     "label": "Opción 3 (SD)",
+     "stream": "89277"
+    }
+   ],
+   "epg": [
+    {
+     "src": "cl",
+     "id": "Canal.A&E.(Chile).cl",
+     "offset": 0
+    },
+    {
+     "src": "srv",
+     "id": "AEMX",
+     "offset": 0
+    }
+   ]
+  },
+  {
+   "name": "AXN",
+   "tvgId": "axn",
+   "logo": "http://www.tmsimg.com/assets/s17484_ll_h3_ab.png",
+   "options": [
+    {
+     "label": "Opción 1",
+     "stream": "13474"
+    },
+    {
+     "label": "Opción 2",
+     "stream": "784774"
+    },
+    {
+     "label": "Opción 3",
+     "stream": "784775"
+    },
+    {
+     "label": "Opción 4",
+     "stream": "13473"
+    },
+    {
+     "label": "Opción 5 (SD)",
+     "stream": "94949"
+    }
+   ],
+   "epg": [
+    {
+     "src": "cl",
+     "id": "Canal.AXN.(Chile).cl",
+     "offset": 0
+    },
+    {
+     "src": "srv",
+     "id": "AXNARG",
+     "offset": 0
+    }
+   ]
+  },
+  {
+   "name": "FX",
+   "tvgId": "fx",
+   "logo": "http://www.tmsimg.com/assets/s46442_ll_h3_aa.png",
+   "options": [
+    {
+     "label": "Opción 1",
+     "stream": "784808"
+    },
+    {
+     "label": "Opción 2",
+     "stream": "784809"
+    },
+    {
+     "label": "Opción 3",
+     "stream": "13487"
+    },
+    {
+     "label": "Opción 4",
+     "stream": "13488"
+    },
+    {
+     "label": "Opción 5",
+     "stream": "202013"
+    }
+   ],
+   "epg": [
+    {
+     "src": "cl",
+     "id": "Canal.FX.(Chile).cl",
+     "offset": 0
+    },
+    {
+     "src": "srv",
+     "id": "FXL",
+     "offset": 0
+    }
+   ]
+  },
+  {
+   "name": "AMC Series",
+   "tvgId": "amcseries",
+   "logo": "https://blogger.googleusercontent.com/img/b/R29vZ2xl/AVvXsEiwUkoI91Y4b_NUBoYD6-LXyNiARFKcRXyGp1EmVoNLXUPnYCJIRPswD8Pb_ioxfVwmaRgMF9CZfeuu6OM7ImjeiRRAHchr7Bu6gFQgSzXFp4qBgSI98m678iS86AXmHSiYp3w8Fi_8YGVC-MJ3-WxIhUaoWPLBAL3W9U_1ubAyzyiLsaSPmpXuiEKGMjNx/w1200-h675-p-k-no-nu/maxresdefault.jpg",
+   "options": [
+    {
+     "label": "Opción 1",
+     "stream": "13502"
+    },
+    {
+     "label": "Opción 2",
+     "stream": "13501"
+    },
+    {
+     "label": "Opción 3",
+     "stream": "202036"
+    }
+   ],
+   "epg": [
+    {
+     "src": "srv",
+     "id": "CHICUS",
+     "offset": 0
+    }
+   ]
+  },
+  {
+   "name": "MTV",
+   "tvgId": "mtv",
+   "logo": "http://www.tmsimg.com/assets/s12712_ll_h3_aa.png",
+   "options": [
+    {
+     "label": "Opción 1",
+     "stream": "13503"
+    },
+    {
+     "label": "Opción 2",
+     "stream": "13504"
+    }
+   ],
+   "epg": [
+    {
+     "src": "cl",
+     "id": "Canal.MTV.(Chile).cl",
+     "offset": 0
+    },
+    {
+     "src": "srv",
+     "id": "MTVLA",
+     "offset": 0
+    }
+   ]
+  },
+  {
+   "name": "Sony Channel",
+   "tvgId": "sony",
+   "logo": "http://www.tmsimg.com/assets/s19385_ll_h3_ab.png",
+   "options": [
+    {
+     "label": "Opción 1",
+     "stream": "13509"
+    },
+    {
+     "label": "Opción 2",
+     "stream": "784804"
+    },
+    {
+     "label": "Opción 3",
+     "stream": "784805"
+    },
+    {
+     "label": "Opción 4",
+     "stream": "13508"
+    }
+   ],
+   "epg": [
+    {
+     "src": "cl",
+     "id": "Canal.Sony.(Chile).cl",
+     "offset": 0
+    },
+    {
+     "src": "srv",
+     "id": "SENTTVH",
+     "offset": 0
+    }
+   ]
+  },
+  {
+   "name": "Star Channel",
+   "tvgId": "star",
+   "logo": "https://i.imgur.com/IRtjbA9.png",
+   "options": [
+    {
+     "label": "Opción 1",
+     "stream": "13514"
+    },
+    {
+     "label": "Opción 2",
+     "stream": "784760"
+    },
+    {
+     "label": "Opción 3",
+     "stream": "784761"
+    },
+    {
+     "label": "Opción 4",
+     "stream": "13515"
+    },
+    {
+     "label": "Opción 5",
+     "stream": "202012"
+    }
+   ],
+   "epg": [
+    {
+     "src": "cl",
+     "id": "Canal.Star.Channel.(Chile).cl",
+     "offset": 0
+    },
+    {
+     "src": "ar",
+     "id": "Canal.Star.Channel.(Argentina).ar",
+     "offset": 0
+    }
+   ]
+  },
+  {
+   "name": "USA Network",
+   "tvgId": "usa",
+   "logo": "https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcSGv0IhXxarxCj25RJnrNjpEk05pGvwZ3KOH7r5qC7ANtYpm6HJiGKKCwhCyNuNtIbOUsw&usqp=CAU",
+   "options": [
+    {
+     "label": "Opción 1",
+     "stream": "13518"
+    },
+    {
+     "label": "Opción 2",
+     "stream": "13517"
+    },
+    {
+     "label": "Opción 3",
+     "stream": "782169"
+    }
+   ],
+   "epg": [
+    {
+     "src": "ar",
+     "id": "Canal.USA.Network.(Argentina).ar",
+     "offset": 0
+    },
+    {
+     "src": "srv",
+     "id": "SYFYLA",
+     "offset": 0
+    }
+   ]
+  },
+  {
+   "name": "TNT Series",
+   "tvgId": "tntseries",
+   "logo": "http://www.tmsimg.com/assets/s91993_h3_aa.png",
+   "options": [
+    {
+     "label": "Opción 1",
+     "stream": "784778"
+    },
+    {
+     "label": "Opción 2",
+     "stream": "784779"
+    },
+    {
+     "label": "Opción 3",
+     "stream": "13527"
+    },
+    {
+     "label": "Opción 4",
+     "stream": "13528"
+    },
+    {
+     "label": "Opción 5 (SD)",
+     "stream": "89279"
+    }
+   ],
+   "epg": [
+    {
+     "src": "srv",
+     "id": "TNTSPAH",
+     "offset": 0
+    }
+   ]
+  },
+  {
+   "name": "Adult Swim",
+   "tvgId": "adultswim",
+   "logo": "https://variety.com/wp-content/uploads/2014/02/adult-swim1.jpg?w=1000",
+   "options": [
+    {
+     "label": "Opción 1",
+     "stream": "848762"
+    },
+    {
+     "label": "Opción 2",
+     "stream": "848971"
+    }
+   ],
+   "epg": [
+    {
+     "src": "srv",
+     "id": "ADSMH",
+     "offset": 0
+    }
+   ]
+  },
+  {
+   "name": "truTV",
+   "tvgId": "trutv",
+   "logo": "http://www.tmsimg.com/assets/s10153_ll_h3_ad.png",
+   "options": [
+    {
+     "label": "Opción 1",
+     "stream": "13531"
+    },
+    {
+     "label": "Opción 2",
+     "stream": "13530"
+    },
+    {
+     "label": "Opción 3",
+     "stream": "848775"
+    }
+   ],
+   "epg": [
+    {
+     "src": "srv",
+     "id": "GTRUTV",
+     "offset": 0
+    }
+   ]
+  },
+  {
+   "name": "Universal TV",
+   "tvgId": "universaltv",
+   "logo": "http://www.tmsimg.com/assets/s53218_ll_h3_ab.png",
+   "options": [
+    {
+     "label": "Opción 1",
+     "stream": "13535"
+    },
+    {
+     "label": "Opción 2",
+     "stream": "784746"
+    },
+    {
+     "label": "Opción 3",
+     "stream": "784747"
+    },
+    {
+     "label": "Opción 4",
+     "stream": "13534"
+    }
+   ],
+   "epg": [
+    {
+     "src": "srv",
+     "id": "UNILAHD",
+     "offset": 0
+    }
+   ]
+  },
+  {
+   "name": "Warner",
+   "tvgId": "warner",
+   "logo": "http://www.tmsimg.com/assets/s16213_ll_h3_ab.png",
+   "options": [
+    {
+     "label": "Opción 1",
+     "stream": "13538"
+    },
+    {
+     "label": "Opción 2",
+     "stream": "13537"
+    },
+    {
+     "label": "Opción 3 (SD)",
+     "stream": "89228"
+    }
+   ],
+   "epg": [
+    {
+     "src": "srv",
+     "id": "WARCOL",
+     "offset": -120
+    },
+    {
+     "src": "cl",
+     "id": "Canal.Warner.TV.(Chile).cl",
+     "offset": 0
+    }
+   ]
+  },
+  {
+   "name": "Cinemax",
+   "tvgId": "cinemax",
+   "logo": "http://www.tmsimg.com/assets/s16794_h3_aa.png",
+   "options": [
+    {
+     "label": "Opción 1",
+     "stream": "784784"
+    },
+    {
+     "label": "Opción 2",
+     "stream": "784785"
+    }
+   ],
+   "epg": [
+    {
+     "src": "cl",
+     "id": "Canal.Cinemax.(Chile).cl",
+     "offset": 0
+    },
+    {
+     "src": "srv",
+     "id": "CINECHL",
+     "offset": 0
+    }
+   ]
+  },
+  {
+   "name": "Sony Movies",
+   "tvgId": "sonymovies",
+   "logo": "http://www.tmsimg.com/assets/s88796_ll_h3_ab.png",
+   "options": [
+    {
+     "label": "Opción 1",
+     "stream": "786286"
+    },
+    {
+     "label": "Opción 2",
+     "stream": "786287"
+    }
+   ],
+   "epg": [
+    {
+     "src": "srv",
+     "id": "SONY",
+     "offset": 0
+    }
+   ]
+  },
+  {
+   "name": "Studio Universal",
+   "tvgId": "studiouniversal",
+   "logo": "http://www.tmsimg.com/assets/s29017_ll_h3_aa.png",
+   "options": [
+    {
+     "label": "Opción 1",
+     "stream": "784744"
+    },
+    {
+     "label": "Opción 2",
+     "stream": "784745"
+    },
+    {
+     "label": "Opción 3 (SD)",
+     "stream": "89235"
+    }
+   ],
+   "epg": [
+    {
+     "src": "srv",
+     "id": "STULA",
+     "offset": 0
+    }
+   ]
+  },
+  {
+   "name": "Universal Cinema",
+   "tvgId": "",
+   "logo": "",
+   "options": [
+    {
+     "label": "Opción 1",
+     "stream": "784748"
+    },
+    {
+     "label": "Opción 2",
+     "stream": "784749"
+    }
+   ],
+   "epg": []
+  },
+  {
+   "name": "Universal Premiere",
+   "tvgId": "",
+   "logo": "https://i.imgur.com/Q75E591.png",
+   "options": [
+    {
+     "label": "Opción 1",
+     "stream": "784750"
+    },
+    {
+     "label": "Opción 2",
+     "stream": "784751"
+    }
+   ],
+   "epg": []
+  },
+  {
+   "name": "Universal Comedy",
+   "tvgId": "",
+   "logo": "",
+   "options": [
+    {
+     "label": "Opción 1",
+     "stream": "784752"
+    },
+    {
+     "label": "Opción 2",
+     "stream": "784753"
+    }
+   ],
+   "epg": []
+  },
+  {
+   "name": "Universal Crime",
+   "tvgId": "",
+   "logo": "https://i.imgur.com/brugTcM.png",
+   "options": [
+    {
+     "label": "Opción 1",
+     "stream": "784754"
+    },
+    {
+     "label": "Opción 2",
+     "stream": "784755"
+    }
+   ],
+   "epg": []
+  },
+  {
+   "name": "Universal Reality",
+   "tvgId": "",
+   "logo": "https://i.imgur.com/uo29Jw9.png",
+   "options": [
+    {
+     "label": "Opción 1",
+     "stream": "784756"
+    },
+    {
+     "label": "Opción 2",
+     "stream": "784757"
+    }
+   ],
+   "epg": []
+  },
+  {
+   "name": "HBO",
+   "tvgId": "hbo",
+   "logo": "http://www.tmsimg.com/assets/s12288_ll_h3_aa.png",
+   "options": [
+    {
+     "label": "Opción 1",
+     "stream": "784729"
+    },
+    {
+     "label": "Opción 2",
+     "stream": "784728"
+    }
+   ],
+   "epg": [
+    {
+     "src": "cl",
+     "id": "Canal.HBO.(Chile).cl",
+     "offset": 0
+    },
+    {
+     "src": "srv",
+     "id": "HBOCHIL",
+     "offset": 0
+    }
+   ]
+  },
+  {
+   "name": "HBO 2",
+   "tvgId": "hbo2",
+   "logo": "http://www.tmsimg.com/assets/s68140_ll_h3_aa.png",
+   "options": [
+    {
+     "label": "Opción 1",
+     "stream": "784731"
+    },
+    {
+     "label": "Opción 2",
+     "stream": "784730"
+    }
+   ],
+   "epg": [
+    {
+     "src": "cl",
+     "id": "Canal.HBO.2.Latinoamérica.cl",
+     "offset": 0
+    },
+    {
+     "src": "srv",
+     "id": "HBO2LA",
+     "offset": 0
+    }
+   ]
+  },
+  {
+   "name": "HBO+",
+   "tvgId": "hboplus",
+   "logo": "http://www.tmsimg.com/assets/s34725_ll_h3_aa.png",
+   "options": [
+    {
+     "label": "Opción 1",
+     "stream": "784732"
+    },
+    {
+     "label": "Opción 2",
+     "stream": "784733"
+    }
+   ],
+   "epg": [
+    {
+     "src": "srv",
+     "id": "HBOPPA",
+     "offset": 0
+    },
+    {
+     "src": "cl",
+     "id": "Canal.HBO.Plus.cl",
+     "offset": 0
+    }
+   ]
+  },
+  {
+   "name": "HBO Family",
+   "tvgId": "hbofamily",
+   "logo": "http://www.tmsimg.com/assets/s34879_h3_aa.png",
+   "options": [
+    {
+     "label": "Opción 1",
+     "stream": "784735"
+    },
+    {
+     "label": "Opción 2",
+     "stream": "784734"
+    }
+   ],
+   "epg": [
+    {
+     "src": "cl",
+     "id": "Canal.HBO.Family.Latinoamérica.cl",
+     "offset": 0
+    },
+    {
+     "src": "srv",
+     "id": "HBOFAM",
+     "offset": 0
+    }
+   ]
+  },
+  {
+   "name": "HBO Signature",
+   "tvgId": "hbosignature",
+   "logo": "http://www.tmsimg.com/assets/s80120_ll_h3_aa.png",
+   "options": [
+    {
+     "label": "Opción 1",
+     "stream": "784736"
+    },
+    {
+     "label": "Opción 2",
+     "stream": "784737"
+    }
+   ],
+   "epg": [
+    {
+     "src": "cl",
+     "id": "Canal.HBO.Signature.Latinoamérica.cl",
+     "offset": 0
+    },
+    {
+     "src": "srv",
+     "id": "HBOSLA",
+     "offset": 0
+    }
+   ]
+  },
+  {
+   "name": "HBO Pop",
+   "tvgId": "hbopop",
+   "logo": "http://www.tmsimg.com/assets/s68134_ll_h3_ab.png",
+   "options": [
+    {
+     "label": "Opción 1",
+     "stream": "784739"
+    },
+    {
+     "label": "Opción 2",
+     "stream": "784738"
+    }
+   ],
+   "epg": [
+    {
+     "src": "cl",
+     "id": "Canal.HBO.Pop.cl",
+     "offset": 0
+    },
+    {
+     "src": "srv",
+     "id": "POPLA",
+     "offset": 0
+    }
+   ]
+  },
+  {
+   "name": "HBO Mundi",
+   "tvgId": "hbomundi",
+   "logo": "http://www.tmsimg.com/assets/s70081_ll_h3_ab.png",
+   "options": [
+    {
+     "label": "Opción 1",
+     "stream": "784740"
+    },
+    {
+     "label": "Opción 2",
+     "stream": "784741"
+    },
+    {
+     "label": "Opción 3 (SD)",
+     "stream": "89276"
+    }
+   ],
+   "epg": [
+    {
+     "src": "cl",
+     "id": "Canal.HBO.Mundi.cl",
+     "offset": 0
+    },
+    {
+     "src": "srv",
+     "id": "MUNLA",
+     "offset": 0
+    }
+   ]
+  },
+  {
+   "name": "HBO Xtreme",
+   "tvgId": "hboxtreme",
+   "logo": "http://www.tmsimg.com/assets/s80211_ll_h3_ab.png",
+   "options": [
+    {
+     "label": "Opción 1",
+     "stream": "784742"
+    },
+    {
+     "label": "Opción 2",
+     "stream": "784743"
+    }
+   ],
+   "epg": [
+    {
+     "src": "cl",
+     "id": "Canal.HBO.Xtreme.cl",
+     "offset": 0
+    },
+    {
+     "src": "srv",
+     "id": "HBOXLA",
+     "offset": 0
+    }
+   ]
+  },
+  {
+   "name": "Discovery Channel",
+   "tvgId": "discovery",
+   "logo": "http://www.tmsimg.com/assets/s15798_ll_h3_ab.png",
+   "options": [
+    {
+     "label": "Opción 1",
+     "stream": "784583"
+    },
+    {
+     "label": "Opción 2",
+     "stream": "202027"
+    },
+    {
+     "label": "Opción 3",
+     "stream": "784582"
+    }
+   ],
+   "epg": [
+    {
+     "src": "cl",
+     "id": "Canal.Discovery.Channel.(Chile).cl",
+     "offset": 0
+    },
+    {
+     "src": "srv",
+     "id": "DISCCHD",
+     "offset": 0
+    }
+   ]
+  },
+  {
+   "name": "Discovery Home & Health",
+   "tvgId": "dhh",
+   "logo": "http://www.tmsimg.com/assets/s24424_ll_h3_aa.png",
+   "options": [
+    {
+     "label": "Opción 1",
+     "stream": "784587"
+    },
+    {
+     "label": "Opción 2",
+     "stream": "784586"
+    },
+    {
+     "label": "Opción 3 (SD)",
+     "stream": "94952"
+    }
+   ],
+   "epg": [
+    {
+     "src": "srv",
+     "id": "DHEAL",
+     "offset": 0
+    }
+   ]
+  },
+  {
+   "name": "Animal Planet",
+   "tvgId": "animalplanet",
+   "logo": "http://www.tmsimg.com/assets/s18649_ll_h3_af.png",
+   "options": [
+    {
+     "label": "Opción 1",
+     "stream": "784581"
+    },
+    {
+     "label": "Opción 2",
+     "stream": "784580"
+    },
+    {
+     "label": "Opción 3 (SD)",
+     "stream": "89221"
+    }
+   ],
+   "epg": [
+    {
+     "src": "cl",
+     "id": "Canal.Animal.Planet.(Chile).cl",
+     "offset": 0
+    },
+    {
+     "src": "srv",
+     "id": "ANIPAA2",
+     "offset": 0
+    }
+   ]
+  },
+  {
+   "name": "National Geographic",
+   "tvgId": "natgeo",
+   "logo": "http://www.tmsimg.com/assets/s25068_ll_h3_ab.png",
+   "options": [
+    {
+     "label": "Opción 1",
+     "stream": "784615"
+    },
+    {
+     "label": "Opción 2",
+     "stream": "784614"
+    }
+   ],
+   "epg": [
+    {
+     "src": "cl",
+     "id": "Canal.National.Geographic.(Chile).cl",
+     "offset": 0
+    },
+    {
+     "src": "srv",
+     "id": "NGLATHD",
+     "offset": 0
+    }
+   ]
+  },
+  {
+   "name": "History",
+   "tvgId": "history",
+   "logo": "http://www.tmsimg.com/assets/s40137_ll_h3_aa.png",
+   "options": [
+    {
+     "label": "Opción 1",
+     "stream": "784607"
+    },
+    {
+     "label": "Opción 2",
+     "stream": "784606"
+    },
+    {
+     "label": "Opción 3 (SD)",
+     "stream": "89222"
+    }
+   ],
+   "epg": [
+    {
+     "src": "cl",
+     "id": "Canal.History.(Chile).cl",
+     "offset": 0
+    },
+    {
+     "src": "srv",
+     "id": "HISTEHD",
+     "offset": 0
+    }
+   ]
+  },
+  {
+   "name": "History 2",
+   "tvgId": "history2",
+   "logo": "http://www.tmsimg.com/assets/s80374_ll_h3_ad.png",
+   "options": [
+    {
+     "label": "Opción 1",
+     "stream": "784609"
+    },
+    {
+     "label": "Opción 2",
+     "stream": "784608"
+    }
+   ],
+   "epg": [
+    {
+     "src": "cl",
+     "id": "Canal.History.2.(Chile).cl",
+     "offset": 0
+    },
+    {
+     "src": "ar",
+     "id": "Canal.History.2.(Argentina).ar",
+     "offset": 0
+    }
+   ]
+  },
+  {
+   "name": "Cartoon Network",
+   "tvgId": "cartoon",
+   "logo": "http://www.tmsimg.com/assets/s59562_ll_h3_aa.png",
+   "options": [
+    {
+     "label": "Opción 1",
+     "stream": "216161"
+    },
+    {
+     "label": "Opción 2 (FHD)",
+     "stream": "216160"
+    },
+    {
+     "label": "Opción 3",
+     "stream": "216162"
+    },
+    {
+     "label": "Opción 4 (SD)",
+     "stream": "89217"
+    }
+   ],
+   "epg": [
+    {
+     "src": "cl",
+     "id": "Canal.Cartoon.Network.(Chile).cl",
+     "offset": 0
+    },
+    {
+     "src": "ar",
+     "id": "Canal.Cartoon.Network.(Argentina).ar",
+     "offset": 0
+    }
+   ]
+  },
+  {
+   "name": "Disney Channel",
+   "tvgId": "disney",
+   "logo": "http://www.tmsimg.com/assets/s88893_ll_h3_aa.png",
+   "options": [
+    {
+     "label": "Opción 1",
+     "stream": "216167"
+    },
+    {
+     "label": "Opción 2 (FHD)",
+     "stream": "216166"
+    },
+    {
+     "label": "Opción 3",
+     "stream": "216168"
+    }
+   ],
+   "epg": [
+    {
+     "src": "cl",
+     "id": "Canal.Disney.Channel.(Chile).cl",
+     "offset": 0
+    },
+    {
+     "src": "ar",
+     "id": "Canal.Disney.Channel.(Argentina).ar",
+     "offset": 0
+    }
+   ]
+  },
+  {
+   "name": "Nickelodeon",
+   "tvgId": "nick",
+   "logo": "http://www.tmsimg.com/assets/s16707_ll_h3_aa.png",
+   "options": [
+    {
+     "label": "Opción 1",
+     "stream": "216185"
+    },
+    {
+     "label": "Opción 2 (FHD)",
+     "stream": "216184"
+    },
+    {
+     "label": "Opción 3",
+     "stream": "216186"
+    }
+   ],
+   "epg": [
+    {
+     "src": "cl",
+     "id": "Canal.Nickelodeon.(Chile).cl",
+     "offset": 0
+    },
+    {
+     "src": "srv",
+     "id": "NIKL",
+     "offset": 0
+    }
+   ]
+  },
+  {
+   "name": "TNT Sports",
+   "tvgId": "",
+   "logo": "https://upload.wikimedia.org/wikipedia/commons/thumb/8/83/TNT_Sports_%282023%29.svg/500px-TNT_Sports_%282023%29.svg.png",
+   "options": [
+    {
+     "label": "Opción 1",
+     "stream": "834410"
+    },
+    {
+     "label": "Opción 2",
+     "stream": "784467"
+    },
+    {
+     "label": "Opción 3",
+     "stream": "784468"
+    },
+    {
+     "label": "Opción 4 (SD)",
+     "stream": "834409"
+    }
+   ],
+   "epg": []
+  },
+  {
+   "name": "TNT Sports Premium",
+   "tvgId": "",
+   "logo": "https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcSYcZpYoiEecPCpDU3NUfmGvxVJ2zJFiUQmyw&s",
+   "options": [
+    {
+     "label": "Opción 1",
+     "stream": "834412"
+    },
+    {
+     "label": "Opción 2",
+     "stream": "784469"
+    },
+    {
+     "label": "Opción 3",
+     "stream": "784470"
+    },
+    {
+     "label": "Opción 4 (SD)",
+     "stream": "834411"
+    }
+   ],
+   "epg": []
+  },
+  {
+   "name": "ESPN Premium",
+   "tvgId": "",
+   "logo": "https://upload.wikimedia.org/wikipedia/commons/thumb/a/a1/ESPN_Premium_logo.svg/500px-ESPN_Premium_logo.svg.png",
+   "options": [
+    {
+     "label": "Opción 1",
+     "stream": "834414"
+    },
+    {
+     "label": "Opción 2",
+     "stream": "784402"
+    },
+    {
+     "label": "Opción 3",
+     "stream": "784403"
+    },
+    {
+     "label": "Opción 4 (SD)",
+     "stream": "834413"
+    }
+   ],
+   "epg": []
+  },
+  {
+   "name": "ESPN",
+   "tvgId": "espn",
+   "logo": "https://r2.thesportsdb.com/images/media/channel/logo/j11snf1660762168.png",
+   "options": [
+    {
+     "label": "Opción 1",
+     "stream": "834416"
+    },
+    {
+     "label": "Opción 2",
+     "stream": "784394"
+    },
+    {
+     "label": "Opción 3",
+     "stream": "784395"
+    },
+    {
+     "label": "Opción 4 (SD)",
+     "stream": "834415"
+    }
+   ],
+   "epg": [
+    {
+     "src": "cl",
+     "id": "Canal.ESPN.(Chile).cl",
+     "offset": 0
+    },
+    {
+     "src": "srv",
+     "id": "ESPN2AH",
+     "offset": 0
+    }
+   ]
+  },
+  {
+   "name": "ESPN 2",
+   "tvgId": "espn2",
+   "logo": "https://r2.thesportsdb.com/images/media/channel/logo/ad90jl1660761549.png",
+   "options": [
+    {
+     "label": "Opción 1",
+     "stream": "834418"
+    },
+    {
+     "label": "Opción 2",
+     "stream": "784396"
+    },
+    {
+     "label": "Opción 3",
+     "stream": "784397"
+    },
+    {
+     "label": "Opción 4",
+     "stream": "396421"
+    },
+    {
+     "label": "Opción 5 (SD)",
+     "stream": "834417"
+    }
+   ],
+   "epg": [
+    {
+     "src": "cl",
+     "id": "Canal.ESPN.2.(Chile).cl",
+     "offset": 0
+    },
+    {
+     "src": "srv",
+     "id": "ESPNSCH",
+     "offset": 0
+    }
+   ]
+  },
+  {
+   "name": "ESPN 3",
+   "tvgId": "espn3",
+   "logo": "https://r2.thesportsdb.com/images/media/channel/logo/wkdrnd1660760961.png",
+   "options": [
+    {
+     "label": "Opción 1",
+     "stream": "834420"
+    },
+    {
+     "label": "Opción 2",
+     "stream": "784398"
+    },
+    {
+     "label": "Opción 3",
+     "stream": "784399"
+    },
+    {
+     "label": "Opción 4",
+     "stream": "202023"
+    },
+    {
+     "label": "Opción 5 (SD)",
+     "stream": "834419"
+    }
+   ],
+   "epg": [
+    {
+     "src": "cl",
+     "id": "Canal.ESPN.3.(Chile).cl",
+     "offset": 0
+    },
+    {
+     "src": "srv",
+     "id": "ESPN3HD",
+     "offset": 0
+    }
+   ]
+  },
+  {
+   "name": "ESPN 4",
+   "tvgId": "",
+   "logo": "https://upload.wikimedia.org/wikipedia/commons/thumb/7/78/ESPN_4_logo.svg/500px-ESPN_4_logo.svg.png",
+   "options": [
+    {
+     "label": "Opción 1",
+     "stream": "784400"
+    },
+    {
+     "label": "Opción 2",
+     "stream": "784401"
+    }
+   ],
+   "epg": []
+  },
+  {
+   "name": "ESPN 5",
+   "tvgId": "",
+   "logo": "https://upload.wikimedia.org/wikipedia/commons/thumb/c/c7/ESPN_5_logo.svg/500px-ESPN_5_logo.svg.png",
+   "options": [
+    {
+     "label": "Opción 1",
+     "stream": "784420"
+    },
+    {
+     "label": "Opción 2",
+     "stream": "784421"
+    }
+   ],
+   "epg": []
+  },
+  {
+   "name": "DirecTV Sports",
+   "tvgId": "dsports",
+   "logo": "https://r2.thesportsdb.com/images/media/channel/logo/bx9fop1642114200.png",
+   "options": [
+    {
+     "label": "Opción 1",
+     "stream": "834426"
+    },
+    {
+     "label": "Opción 2",
+     "stream": "784455"
+    },
+    {
+     "label": "Opción 3 (SD)",
+     "stream": "834425"
+    }
+   ],
+   "epg": [
+    {
+     "src": "srv",
+     "id": "SPOARHD",
+     "offset": 0
+    },
+    {
+     "src": "dtv",
+     "id": "DSPORTS.(ARG).dtvsp",
+     "offset": 0
+    }
+   ]
+  },
+  {
+   "name": "DirecTV Sports 2",
+   "tvgId": "dsports2",
+   "logo": "http://www.tmsimg.com/assets/s107396_ll_h3_ac.png",
+   "options": [
+    {
+     "label": "Opción 1",
+     "stream": "834428"
+    },
+    {
+     "label": "Opción 2",
+     "stream": "784456"
+    },
+    {
+     "label": "Opción 3 (SD)",
+     "stream": "834427"
+    }
+   ],
+   "epg": [
+    {
+     "src": "dtv",
+     "id": "DSPORTS.2.HD.dtvsp",
+     "offset": 0
+    },
+    {
+     "src": "srv",
+     "id": "SPO2HD",
+     "offset": 0
+    }
+   ]
+  },
+  {
+   "name": "DirecTV Sports+",
+   "tvgId": "dsportsplus",
+   "logo": "http://www.tmsimg.com/assets/s107455_ll_h3_ac.png",
+   "options": [
+    {
+     "label": "Opción 1",
+     "stream": "834430"
+    },
+    {
+     "label": "Opción 2",
+     "stream": "784457"
+    },
+    {
+     "label": "Opción 3 (SD)",
+     "stream": "834429"
+    }
+   ],
+   "epg": [
+    {
+     "src": "dtv",
+     "id": "DSPORTS.+.HD.dtvsp",
+     "offset": 0
+    },
+    {
+     "src": "srv",
+     "id": "SPOPLH",
+     "offset": 0
+    }
+   ]
+  },
+  {
+   "name": "DAZN 1",
+   "tvgId": "dazn1",
+   "logo": "https://r2.thesportsdb.com/images/media/channel/logo/f5vosd1657045413.png",
+   "options": [
+    {
+     "label": "Opción 1",
+     "stream": "784473"
+    },
+    {
+     "label": "Opción 2",
+     "stream": "784474"
+    }
+   ],
+   "epg": [
+    {
+     "src": "es",
+     "id": "DAZN.1.es",
+     "offset": 0
+    },
+    {
+     "src": "srv",
+     "id": "DAZN1HD",
+     "offset": 0
+    }
+   ]
+  },
+  {
+   "name": "DAZN 2",
+   "tvgId": "dazn2",
+   "logo": "https://r2.thesportsdb.com/images/media/channel/logo/fsswed1657045424.png",
+   "options": [
+    {
+     "label": "Opción 1",
+     "stream": "784475"
+    },
+    {
+     "label": "Opción 2",
+     "stream": "784476"
+    }
+   ],
+   "epg": [
+    {
+     "src": "es",
+     "id": "DAZN.2.es",
+     "offset": 0
+    },
+    {
+     "src": "srv",
+     "id": "DAZN2HD",
+     "offset": 0
+    }
+   ]
+  },
+  {
+   "name": "DAZN 3",
+   "tvgId": "dazn3",
+   "logo": "https://upload.wikimedia.org/wikipedia/commons/thumb/7/71/DAZN_logo.svg/500px-DAZN_logo.svg.png",
+   "options": [
+    {
+     "label": "Opción 1",
+     "stream": "784477"
+    },
+    {
+     "label": "Opción 2",
+     "stream": "784478"
+    }
+   ],
+   "epg": [
+    {
+     "src": "es",
+     "id": "DAZN.3.es",
+     "offset": 0
+    }
+   ]
+  },
+  {
+   "name": "DAZN 4",
+   "tvgId": "dazn4",
+   "logo": "https://upload.wikimedia.org/wikipedia/commons/thumb/7/71/DAZN_logo.svg/500px-DAZN_logo.svg.png",
+   "options": [
+    {
+     "label": "Opción 1",
+     "stream": "784479"
+    },
+    {
+     "label": "Opción 2",
+     "stream": "784480"
+    }
+   ],
+   "epg": [
+    {
+     "src": "es",
+     "id": "DAZN.4.es",
+     "offset": 0
+    }
+   ]
+  },
+  {
+   "name": "DAZN LaLiga 1",
+   "tvgId": "daznlaliga1",
+   "logo": "https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcRDZqHtFwkPR8CyxP8MPc2_El0YqtCFF4zzng&s",
+   "options": [
+    {
+     "label": "Opción 1",
+     "stream": "784481"
+    },
+    {
+     "label": "Opción 2",
+     "stream": "784482"
+    }
+   ],
+   "epg": [
+    {
+     "src": "es",
+     "id": "DAZN.LaLiga.es",
+     "offset": 0
+    },
+    {
+     "src": "es",
+     "id": "DAZN.LALIGA.es",
+     "offset": 0
+    }
+   ]
+  },
+  {
+   "name": "DAZN LaLiga 1 (Op. 2)",
+   "tvgId": "daznlaliga1",
+   "logo": "https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcRDZqHtFwkPR8CyxP8MPc2_El0YqtCFF4zzng&s",
+   "options": [
+    {
+     "label": "Opción 1",
+     "stream": "784482"
+    }
+   ],
+   "epg": [
+    {
+     "src": "es",
+     "id": "DAZN.LaLiga.es",
+     "offset": 0
+    },
+    {
+     "src": "es",
+     "id": "DAZN.LALIGA.es",
+     "offset": 0
+    }
+   ]
+  },
+  {
+   "name": "LaLiga TV M+",
+   "tvgId": "laligatv",
+   "logo": "https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcSZDhJ7oqU-bMIGmE6719lIr7vIcJF5gb_ZVA&s",
+   "options": [
+    {
+     "label": "Opción 1",
+     "stream": "784493"
+    },
+    {
+     "label": "Opción 2",
+     "stream": "784494"
+    }
+   ],
+   "epg": [
+    {
+     "src": "srv",
+     "id": "MOLIGA",
+     "offset": 0
+    },
+    {
+     "src": "es",
+     "id": "M+.LALIGA.TV.es",
+     "offset": 0
+    },
+    {
+     "src": "es",
+     "id": "LaLiga.TV.es",
+     "offset": 0
+    }
+   ]
+  },
+  {
+   "name": "DAZN LaLiga 2",
+   "tvgId": "daznlaliga2",
+   "logo": "https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcSsfcq8jFsJl3A_TsVZEoHmmq_9wTAdli8Q4g&s",
+   "options": [
+    {
+     "label": "Opción 1",
+     "stream": "784483"
+    },
+    {
+     "label": "Opción 2",
+     "stream": "784484"
+    }
+   ],
+   "epg": [
+    {
+     "src": "es",
+     "id": "DAZN.LaLiga.2.es",
+     "offset": 0
+    },
+    {
+     "src": "es",
+     "id": "DAZN.LALIGA.2.es",
+     "offset": 0
+    }
+   ]
+  },
+  {
+   "name": "Liga de Campeones",
+   "tvgId": "ligacampeones",
+   "logo": "https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcSYyNSlvacMe7R6jPnOKL5Km4z2NvMkFTWEzQ&s",
+   "options": [
+    {
+     "label": "Opción 1",
+     "stream": "299703"
+    }
+   ],
+   "epg": [
+    {
+     "src": "es",
+     "id": "M+.Liga.de.Campeones.es",
+     "offset": 0
+    },
+    {
+     "src": "es",
+     "id": "Movistar.Liga.de.Campeones.es",
+     "offset": 0
+    }
+   ]
+  },
+  {
+   "name": "Real Madrid TV",
+   "tvgId": "rmtv",
+   "logo": "http://www.tmsimg.com/assets/s109784_ll_h3_ab.png",
+   "options": [
+    {
+     "label": "Opción 1",
+     "stream": "784519"
+    },
+    {
+     "label": "Opción 2",
+     "stream": "354026"
+    },
+    {
+     "label": "Opción 3",
+     "stream": "354027"
+    },
+    {
+     "label": "Opción 4",
+     "stream": "852818"
+    }
+   ],
+   "epg": [
+    {
+     "src": "srv",
+     "id": "RMAD",
+     "offset": 0
+    },
+    {
+     "src": "es",
+     "id": "Real.Madrid.TV.es",
+     "offset": 0
+    }
+   ]
+  },
+  {
+   "name": "Cuatro",
+   "tvgId": "cuatro",
+   "logo": "https://upload.wikimedia.org/wikipedia/commons/thumb/c/ce/Cuatro.svg/500px-Cuatro.svg.png",
+   "options": [
+    {
+     "label": "Opción 1",
+     "stream": "852721"
+    },
+    {
+     "label": "Opción 2",
+     "stream": "354049"
+    },
+    {
+     "label": "Opción 3",
+     "stream": "354050"
+    }
+   ],
+   "epg": [
+    {
+     "src": "es",
+     "id": "Cuatro.es",
+     "offset": 0
+    }
+   ]
+  }
+ ]
+}
