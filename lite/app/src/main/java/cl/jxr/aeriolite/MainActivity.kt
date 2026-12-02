@@ -202,6 +202,7 @@ class MainActivity : Activity() {
     private lateinit var portraitBar: LinearLayout
     private lateinit var portraitOption: TextView
     private lateinit var portraitCast: ImageView
+    private lateinit var portraitFav: ImageView
     private lateinit var portraitPip: ImageView
     private lateinit var epgCloseButton: View
     private val landscapeParams = HashMap<View, FrameLayout.LayoutParams>()
@@ -345,7 +346,7 @@ class MainActivity : Activity() {
             // glass surfaces cast shadows (elevation), which also decides what is drawn on top:
             // menus and full-screen views must stay above the guide and the cards
             fun z(v: View, d: Int) { v.translationZ = dp(d).toFloat() }
-            z(panel, 14); z(browser, 16); z(seriesView, 18); z(status, 24)
+            z(panel, 14); z(browser, 16); if (::more.isInitialized) z(more, 16); z(seriesView, 18); z(status, 24)
             z(topButtons, 8); z(vodBar, 8); z(vodCenter, 8); z(statsView, 12)
             z(filterBox, 30); z(setup, 34); z(account, 34); z(pickerLayer, 40)
         }
@@ -1203,32 +1204,45 @@ class MainActivity : Activity() {
             isClickable = true
             setOnClickListener { action() }
         }
-        fun add(v: View, w: Int = dp(38)) = portraitBar.addView(v, LinearLayout.LayoutParams(w, dp(38)).apply { rightMargin = dp(6) })
+        fun add(v: View, w: Int = dp(36)) = portraitBar.addView(v, LinearLayout.LayoutParams(w, dp(36)).apply { rightMargin = dp(5) })
         // only while the guide is folded away: brings it back
         portraitGuide = icon(R.drawable.ic_grid) { if (guideCollapsed) expandGuide() else collapseGuide() }
         add(portraitGuide)
-        portraitOption = text(14f, bold = true).apply {
+        // the grid button on the left, everything else on the right
+        portraitBar.addView(View(this), LinearLayout.LayoutParams(0, 1, 1f))
+        portraitOption = text(13f, bold = true).apply {
             setCompoundDrawablesWithIntrinsicBounds(R.drawable.ic_swap, 0, 0, 0)
-            compoundDrawablePadding = dp(6)
+            compoundDrawablePadding = dp(4)
             gravity = Gravity.CENTER
-            setPadding(dp(12), 0, dp(14), 0)
-            background = surfaceBg(0xE6101114.toInt(), 20, 0, 20)
+            setPadding(dp(9), 0, dp(11), 0)
+            background = surfaceBg(0xE6101114.toInt(), 18, 0, 18)
             isClickable = true
             setOnClickListener { chooseOption() }
         }
-        portraitBar.addView(portraitOption, LinearLayout.LayoutParams(0, dp(38), 1f).apply { rightMargin = dp(6) })
+        portraitBar.addView(portraitOption, LinearLayout.LayoutParams(-2, dp(36)).apply { rightMargin = dp(5) })
+        portraitFav = icon(R.drawable.ic_star_border) { toggleFavoriteCurrent() }
         portraitCast = icon(R.drawable.ic_cast) { castMenu() }
         portraitPip = icon(R.drawable.ic_pip) { enterPipNow(onlyIfPlaying = false) }
         add(portraitCast)
         add(portraitPip)
+        add(portraitFav)
         add(icon(R.drawable.ic_info) { toggleStats() })
         portraitLock = icon(R.drawable.ic_lock_open) {
             // the lock is for the player: fold the guide away first
             if (!guideCollapsed && !locked) { collapseGuide(); main.postDelayed({ toggleLock() }, 320) } else toggleLock()
         }
         add(portraitLock)
-        portraitBar.addView(icon(R.drawable.ic_settings) { openSettings() }, LinearLayout.LayoutParams(dp(38), dp(38)))
+        portraitBar.addView(icon(R.drawable.ic_settings) { openSettings() }, LinearLayout.LayoutParams(dp(36), dp(36)))
         root.addView(portraitBar, FrameLayout.LayoutParams(-1, dp(52), Gravity.TOP))
+    }
+
+    private fun updateFavButton() {
+        if (!::portraitFav.isInitialized) return
+        val ch = channels.getOrNull(current)
+        val inList = ch != null && !ch.extra
+        portraitFav.visibility = if (favDoc != null && ch != null) View.VISIBLE else View.GONE
+        portraitFav.setImageResource(if (inList) R.drawable.ic_star else R.drawable.ic_star_border)
+        portraitFav.setColorFilter(if (inList) ACCENT else Color.WHITE)
     }
 
     private fun updatePortraitBar() {
@@ -1242,6 +1256,7 @@ class MainActivity : Activity() {
         }
         portraitCast.visibility = if (caster != null || remoteSender != null) View.VISIBLE else View.GONE
         portraitPip.visibility = if (pipAllowed && castingTo == null) View.VISIBLE else View.GONE
+        updateFavButton()
         portraitGuide.setColorFilter(if (guideCollapsed) Color.WHITE else ACCENT)
         markTabs(portraitTabViews, TAB_LIVE)
     }
@@ -2380,6 +2395,7 @@ class MainActivity : Activity() {
             url = acc.liveUrl(s.id, "ts"),
             extra = true,
         )
+        extraStreams[ch.url] = s
         setChannels(base + ch)
         closeMore()
         if (browser.visibility == View.VISIBLE) {
@@ -2409,6 +2425,32 @@ class MainActivity : Activity() {
     private var onboardingPending = false
 
     private fun favorites(ch: Channel): Favorite? = if (isTv) null else favDoc?.channels?.firstOrNull { it.key == ch.tvgId }
+
+    /** Streams of the channels opened from "Más canales" (to add them with the star). */
+    private val extraStreams = HashMap<String, LiveStream>()
+
+    /** The star of the buttons: adds the channel being watched to "Mis canales" or takes it out. */
+    private fun toggleFavoriteCurrent() {
+        val ch = channels.getOrNull(current) ?: return
+        if (ch.extra) {
+            val s = extraStreams[ch.url]
+                ?: LiveStream(ch.url.substringAfterLast('/').substringBefore('.'), ch.name, ch.logo, "")
+            addFavoriteFlow(s)
+            return
+        }
+        val f = favorites(ch) ?: return
+        showPicker("¿Quitar ${f.name} de tus canales?", listOf("Quitar", "Cancelar"), -1) { c ->
+            if (c != 0) return@showPicker
+            // keeps playing (as a channel opened from "Más canales") until another one is chosen
+            val keep = ch.copy(extra = true)
+            extraStreams[keep.url] = LiveStream(keep.url.substringAfterLast('/').substringBefore('.'), ch.name, ch.logo,
+                f.epg.firstOrNull { it.src == "srv" }?.id.orEmpty())
+            setChannels(channels + keep)
+            current = channels.size - 1
+            updateFavorites { l -> l.filter { it.key != f.key } }
+            Toast.makeText(this, "${f.name} quitado de tus canales.", Toast.LENGTH_SHORT).show()
+        }
+    }
 
     private fun isFavoriteStream(id: String) = favDoc?.channels?.any { f -> f.options.any { it.stream == id } } == true
 
@@ -2480,8 +2522,10 @@ class MainActivity : Activity() {
         if (startPlaying) {
             if (vod == null && browser.visibility != View.VISIBLE) play(startIndex()) else current = startIndex()
         } else if (playing != null) {
-            channels.indexOfFirst { it.name == playing.name }.takeIf { it >= 0 }?.let { current = it }
+            (channels.indexOfFirst { it.name == playing.name }.takeIf { it >= 0 }
+                ?: channels.indexOfFirst { it.url == playing.url }.takeIf { it >= 0 })?.let { current = it }
         }
+        updateFavButton()
     }
 
     private fun updateFavorites(change: (List<Favorite>) -> List<Favorite>) {
