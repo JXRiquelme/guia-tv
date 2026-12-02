@@ -162,6 +162,10 @@ class MainActivity : Activity() {
     private lateinit var infoNext: TextView
     private lateinit var infoProgress: ProgressBar
     private lateinit var menuButton: ImageView
+    /** Sideways (phones): play/pause and the star, under the menu button on the left. */
+    private lateinit var leftButtons: LinearLayout
+    private lateinit var sidePlay: ImageView
+    private lateinit var sideFav: ImageView
     private lateinit var infoOptions: TextView
     private lateinit var card: LinearLayout
     private lateinit var cardLogo: ImageView
@@ -793,6 +797,7 @@ class MainActivity : Activity() {
             player = null
             main.postDelayed({ try { old.release() } catch (_: Exception) {} }, 2500)
         }
+        if (!isTv) shutter.visibility = View.VISIBLE
         val p = ensurePlayer()
         // TV: stop before the next channel, so its video starts on a fresh decoder. Switching
         // straight from one channel to the next sometimes left the old picture frozen (or black)
@@ -1034,6 +1039,7 @@ class MainActivity : Activity() {
         val button = dp(SIDE_BUTTON)
         val margin = if (bar >= button + dp(12)) (bar - button) / 2 else dp(20)
         (menuButton.layoutParams as FrameLayout.LayoutParams).let { if (it.leftMargin != margin) { it.leftMargin = margin; menuButton.layoutParams = it } }
+        (leftButtons.layoutParams as FrameLayout.LayoutParams).let { if (it.leftMargin != margin) { it.leftMargin = margin; leftButtons.layoutParams = it } }
         (topButtons.layoutParams as FrameLayout.LayoutParams).let { if (it.rightMargin != margin) { it.rightMargin = margin; topButtons.layoutParams = it } }
         // sliders: from the middle of the screen (or below the buttons) down to near the bottom
         val h = root.height
@@ -1208,10 +1214,11 @@ class MainActivity : Activity() {
         portraitPlay = icon(R.drawable.ic_pause) { toggleLivePause() }
         add(portraitPlay, 2f)
         portraitOption = text(13f, bold = true).apply {
-            setCompoundDrawablesWithIntrinsicBounds(R.drawable.ic_swap, 0, 0, 0)
-            compoundDrawablePadding = dp(4)
+            val arrow = getDrawable(R.drawable.ic_swap)!!.mutate().apply { setBounds(0, 0, dp(16), dp(16)) }
+            setCompoundDrawables(arrow, null, null, null)
+            compoundDrawablePadding = dp(2)
             gravity = Gravity.CENTER
-            setPadding(dp(8), 0, dp(8), 0)
+            setPadding(dp(3), 0, dp(3), 0)
             background = surfaceBg(0xE6101114.toInt(), 18, 0, 18)
             isClickable = true
             setOnClickListener { chooseOption() }
@@ -1247,17 +1254,24 @@ class MainActivity : Activity() {
     }
 
     private fun updatePlayButton() {
-        if (!::portraitPlay.isInitialized) return
         val p = player
         val playing = p != null && p.playWhenReady && p.playbackState != Player.STATE_IDLE
+        if (::sidePlay.isInitialized) sidePlay.setImageResource(if (playing) R.drawable.ic_pause else R.drawable.ic_play)
+        if (::sidePlay.isInitialized) sidePlay.visibility = if (castingTo == null) View.VISIBLE else View.GONE
+        if (!::portraitPlay.isInitialized) return
         portraitPlay.setImageResource(if (playing) R.drawable.ic_pause else R.drawable.ic_play)
         portraitPlay.visibility = if (castingTo == null) View.VISIBLE else View.GONE
     }
 
     private fun updateFavButton() {
-        if (!::portraitFav.isInitialized) return
         val ch = channels.getOrNull(current)
         val inList = ch != null && !ch.extra
+        if (::sideFav.isInitialized) {
+            sideFav.setImageResource(if (inList) R.drawable.ic_star else R.drawable.ic_star_border)
+            sideFav.setColorFilter(if (inList) ACCENT else Color.WHITE)
+            sideFav.visibility = if (favDoc != null && ch != null) View.VISIBLE else View.GONE
+        }
+        if (!::portraitFav.isInitialized) return
         portraitFav.visibility = if (favDoc != null && ch != null) View.VISIBLE else View.GONE
         portraitFav.setImageResource(if (inList) R.drawable.ic_star else R.drawable.ic_star_border)
         portraitFav.setColorFilter(if (inList) ACCENT else Color.WHITE)
@@ -5013,6 +5027,25 @@ class MainActivity : Activity() {
         root.addView(menuButton, FrameLayout.LayoutParams(dp(SIDE_BUTTON), dp(SIDE_BUTTON), Gravity.TOP or Gravity.START).apply {
             topMargin = dp(SIDE_TOP); leftMargin = dp(24)
         })
+        leftButtons = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; visibility = View.GONE }
+        sidePlay = roundButton(R.drawable.ic_pause) { toggleLivePause() }
+        sideFav = roundButton(R.drawable.ic_star_border) { toggleFavoriteCurrent() }
+        listOf(sidePlay, sideFav).forEach {
+            it.setPadding(dp(10), dp(10), dp(10), dp(10))
+            leftButtons.addView(it, LinearLayout.LayoutParams(dp(SIDE_BUTTON), dp(SIDE_BUTTON)).apply { topMargin = dp(10) })
+        }
+        root.addView(leftButtons, FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.START).apply {
+            topMargin = dp(SIDE_TOP + SIDE_BUTTON); leftMargin = dp(24)
+        })
+        if (!isTv) root.viewTreeObserver.addOnPreDrawListener {
+            // they come and go with the menu button (live channels, sideways)
+            val want = if (menuButton.visibility == View.VISIBLE && !portrait && vod == null && !locked && channels.isNotEmpty()) View.VISIBLE else View.GONE
+            if (leftButtons.visibility != want) {
+                leftButtons.visibility = want
+                if (want == View.VISIBLE) { updatePlayButton(); updateFavButton() }
+                false
+            } else true
+        }
 
         // Cast + PiP (phones/tablets only)
         // Right side, one column centred in the black bar: cast, picture in picture, stream info
