@@ -828,6 +828,7 @@ struct ChannelEditorView: View {
         .padding(22).frame(width: 640)
         .onAppear {
             if let f = app.favDoc?.channels.first(where: { $0.key == key }) { fav = f; query = f.name }
+            app.loadAllLive()   // to show each option's name
         }
     }
 
