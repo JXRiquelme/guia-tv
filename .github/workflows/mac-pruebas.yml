@@ -40,27 +40,7 @@ jobs:
             screencapture -x "capturas/$name.png" || true
             kill $pid 2>/dev/null || true; sleep 2
           }
-          # primer inicio, sin cuenta: lo que diga el programa (no hay datos de la cuenta aquí)
-          defaults delete cl.jxr.aeriolite >/dev/null 2>&1 || true
-          "$APP" > inicio.log 2>&1 &
-          sleep 8; kill $! 2>/dev/null || true; sleep 1
-          echo "--- salida nueva:"; grep -vE "https?://" inicio.log | tail -40 || true
-          echo "--- versión anterior (OLD):"
-          git fetch -q --depth 50 origin main || true
-          git worktree add -q /tmp/old 85090a43b3a056f86f37faeeac58dd9167a7eff6 && (cd /tmp/old && bash mac/build.sh >/dev/null 2>&1) && echo compilada
-          OLDAPP="/tmp/old/mac/build/AerioTV Lite.app/Contents/MacOS/AerioLite"
-          defaults delete cl.jxr.aeriolite >/dev/null 2>&1 || true
-          "$OLDAPP" > old.log 2>&1 &
-          oldpid=$!
-          sleep 8
-          if kill -0 $oldpid 2>/dev/null; then echo "anterior: sigue abierta"; kill $oldpid; else echo "anterior: se cerró"; fi
-          grep -vE "https?://" old.log | tail -20 || true
-          ls ~/Library/Logs/DiagnosticReports/ /Library/Logs/DiagnosticReports/ 2>/dev/null | tail -20 || true
-          f=$(ls -t ~/Library/Logs/DiagnosticReports/*AerioLite* 2>/dev/null | head -1)
-          [ -n "$f" ] && grep -vE "https?://" "$f" | head -120 || true
           shot 1-inicio 10
-          # si se cayó: el informe de macOS (solo funciones, sin datos de la cuenta)
-          for f in ~/Library/Logs/DiagnosticReports/AerioLite*; do [ -f "$f" ] && head -c 6000 "$f" | grep -vE "https?://" ; done || true
           shot 2-canal 60 -xtreamJSON "$ACC"
           shot 3-mas-canales 40 -xtreamJSON "$ACC" -show more
           shot 4-editor 40 -xtreamJSON "$ACC" -show editor

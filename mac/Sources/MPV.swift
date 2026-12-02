@@ -229,7 +229,17 @@ final class VideoLayer: CAOpenGLLayer {
         var pix: CGLPixelFormatObj?
         var count: GLint = 0
         CGLChoosePixelFormat(attrs, &pix, &count)
-        return pix!
+        if let p = pix { return p }
+        // no graphics acceleration (virtual machines): software rendering instead of closing
+        let soft: [CGLPixelFormatAttribute] = [
+            kCGLPFAOpenGLProfile, CGLPixelFormatAttribute(UInt32(kCGLOGLPVersion_3_2_Core.rawValue)),
+            kCGLPFADoubleBuffer,
+            kCGLPFARendererID, CGLPixelFormatAttribute(UInt32(kCGLRendererGenericFloatID)),
+            CGLPixelFormatAttribute(0),
+        ]
+        CGLChoosePixelFormat(soft, &pix, &count)
+        if let p = pix { return p }
+        return super.copyCGLPixelFormat(forDisplayMask: mask)
     }
 
     override func copyCGLContext(forPixelFormat pf: CGLPixelFormatObj) -> CGLContextObj {
