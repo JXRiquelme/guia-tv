@@ -1205,25 +1205,27 @@ class MainActivity : Activity() {
             isClickable = true
             setOnClickListener { action() }
         }
-        fun add(v: View, w: Int = dp(36)) = portraitBar.addView(v, LinearLayout.LayoutParams(w, dp(36)).apply { rightMargin = dp(5) })
-        // only while the guide is folded away: brings it back
-        portraitGuide = icon(R.drawable.ic_grid) { if (guideCollapsed) expandGuide() else collapseGuide() }
-        add(portraitGuide)
+        // the whole row is used: play/pause and the options button take two places, the others one
+        fun add(v: View, weight: Float = 1f, last: Boolean = false) =
+            portraitBar.addView(v, LinearLayout.LayoutParams(0, dp(36), weight).apply { if (!last) rightMargin = dp(5) })
+        portraitPlay = icon(R.drawable.ic_pause) { toggleLivePause() }
+        add(portraitPlay, 2f)
         portraitOption = text(13f, bold = true).apply {
             setCompoundDrawablesWithIntrinsicBounds(R.drawable.ic_swap, 0, 0, 0)
             compoundDrawablePadding = dp(4)
             gravity = Gravity.CENTER
-            setPadding(dp(9), 0, dp(11), 0)
+            setPadding(dp(8), 0, dp(8), 0)
             background = surfaceBg(0xE6101114.toInt(), 18, 0, 18)
             isClickable = true
             setOnClickListener { chooseOption() }
         }
-        portraitBar.addView(portraitOption, LinearLayout.LayoutParams(-2, dp(36)).apply { rightMargin = dp(5) })
+        add(portraitOption, 2f)
+        // only while the guide is folded away: brings it back
+        portraitGuide = icon(R.drawable.ic_grid) { if (guideCollapsed) expandGuide() else collapseGuide() }
+        add(portraitGuide)
         portraitFav = icon(R.drawable.ic_star_border) { toggleFavoriteCurrent() }
         portraitCast = icon(R.drawable.ic_cast) { castMenu() }
         portraitPip = icon(R.drawable.ic_pip) { enterPipNow(onlyIfPlaying = false) }
-        portraitPlay = icon(R.drawable.ic_pause) { toggleLivePause() }
-        add(portraitPlay)
         add(portraitCast)
         add(portraitPip)
         add(portraitFav)
@@ -1232,7 +1234,7 @@ class MainActivity : Activity() {
             // the lock is for the player: fold the guide away first
             if (!guideCollapsed && !locked) { collapseGuide(); main.postDelayed({ toggleLock() }, 320) } else toggleLock()
         }
-        portraitBar.addView(portraitLock, LinearLayout.LayoutParams(dp(36), dp(36)))
+        add(portraitLock, last = true)
         root.addView(portraitBar, FrameLayout.LayoutParams(-1, dp(52), Gravity.TOP))
     }
 
