@@ -186,7 +186,7 @@ final class AppModel: ObservableObject {
         clockTimer = Timer.scheduledTimer(withTimeInterval: 30, repeats: true) { [weak self] _ in
             guard let self = self else { return }
             self.now = Date()
-            if Date().timeIntervalSince(GuideEngine.shared.lastRefresh ?? .distantPast) > 3 * 3600 { self.refreshGuide(force: false) }
+            if Date().timeIntervalSince(GuideEngine.shared.lastRefresh ?? .distantPast) > 3 * 3600 || GuideEngine.shared.needsRetry { self.refreshGuide(force: false) }
         }
         // Automatic test runs (CI screenshots): -xtreamJSON '{…}' -show more|editor|panel|sources
         let args = ProcessInfo.processInfo.arguments
@@ -299,7 +299,8 @@ final class AppModel: ObservableObject {
         if let doc = favDoc {
             GuideEngine.shared.refresh(doc: doc, acc: xtream(), force: force) { [weak self] map in
                 guard let self = self else { return }
-                if !map.isEmpty || self.guide.isEmpty { self.guide = map }
+                // each source adds its channels as soon as it is ready
+                if !map.isEmpty { self.guide.merge(map) { $1 } }
             }
             return
         }

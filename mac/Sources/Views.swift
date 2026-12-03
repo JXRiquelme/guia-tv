@@ -277,14 +277,18 @@ struct OptionsMenu: View {
 struct TopTabs: View {
     @EnvironmentObject var app: AppModel
     let active: Tab
+    /// Side panel: tabs as wide as their names, so they fit next to the buttons.
+    var compact = false
     var body: some View {
-        HStack(spacing: 6) {
+        HStack(spacing: compact ? 2 : 6) {
             ForEach([Tab.live, .movies, .series, .more], id: \.rawValue) { t in
                 Button { app.tab(t) } label: {
                     Text(["Canales", "Películas", "Series", "Más canales"][t.rawValue])
-                        .font(.system(size: 15, weight: .bold))
+                        .font(.system(size: compact ? 13 : 15, weight: .bold))
+                        .lineLimit(1).fixedSize()
                         .foregroundColor(t == active ? .white : Theme.muted)
-                        .frame(width: t == .more ? 118 : 96, height: 36)
+                        .padding(.horizontal, compact ? 9 : 0)
+                        .frame(width: compact ? nil : (t == .more ? 118 : 96), height: compact ? 32 : 36)
                         .background(t == active ? Color.white.opacity(0.18) : Color.clear)
                         .clipShape(Capsule())
                         .contentShape(Rectangle())
@@ -314,7 +318,7 @@ struct SidePanel: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 6) {
-                TopTabs(active: .live)
+                TopTabs(active: .live, compact: true)
                 Spacer(minLength: 0)
                 IconButton(system: "magnifyingglass") { searching.toggle(); if !searching { app.panelQuery = "" } }
                 IconButton(system: "line.3.horizontal.decrease") { app.filterKind = .live }

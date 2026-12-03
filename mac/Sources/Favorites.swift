@@ -47,6 +47,15 @@ struct LiveStream: Hashable, Identifiable {
     var searchKey: String { Search.normalize(name) }
 }
 
+/// Channels without a logo in the server: uniform tiles kept in the repository.
+func fallbackLogo(_ name: String) -> String {
+    let n = name.lowercased()
+    for k in ["premiere", "cinema", "comedy", "crime", "reality"] where n.contains("universal " + k) {
+        return "https://raw.githubusercontent.com/JXRiquelme/guia-tv/main/logos/universal-\(k).png"
+    }
+    return ""
+}
+
 enum Favorites {
     static let templateURL = "https://raw.githubusercontent.com/JXRiquelme/guia-tv/main/favoritos.json"
 
@@ -111,7 +120,7 @@ enum Favorites {
     /// The channels the player uses (addresses built with this account).
     static func channels(_ doc: FavDoc, _ acc: XtreamAccount) -> [Channel] {
         doc.channels.enumerated().map { i, f in
-            var ch = Channel(number: i + 1, name: f.name, tvgId: f.key, logo: f.logo, url: acc.liveURL(f.options[0].stream))
+            var ch = Channel(number: i + 1, name: f.name, tvgId: f.key, logo: fallbackLogo(f.name).isEmpty ? f.logo : fallbackLogo(f.name), url: acc.liveURL(f.options[0].stream))
             ch.alts = f.options.dropFirst().enumerated().map { j, o in Alt(label: "Opción \(j + 2)", url: acc.liveURL(o.stream)) }
             return ch
         }
@@ -198,6 +207,23 @@ final class GuideEngine {
 
     private func file(_ key: String) -> URL { Store.cacheDir.appendingPathComponent("epg-\(key).xml") }
 
+    /// Small record of what happened with each source (no addresses or passwords), to find problems.
+    private var logLines: [String] = []
+    private func log(_ line: String) {
+        let f = DateFormatter(); f.dateFormat = "yyyy-MM-dd HH:mm:ss"
+        logLines.append(f.string(from: Date()) + "  " + line)
+        if logLines.count > 200 { logLines.removeFirst(logLines.count - 200) }
+        try? logLines.joined(separator: "\n").write(to: Store.cacheDir.appendingPathComponent("guia-registro.txt"), atomically: true, encoding: .utf8)
+    }
+    private lazy var session: URLSession = {
+        let c = URLSessionConfiguration.default
+        c.timeoutIntervalForRequest = 90
+        c.timeoutIntervalForResource = 900
+        c.waitsForConnectivity = true
+        return URLSession(configuration: c)
+    }()
+    private var retryAt: Date?
+
     private func age(_ url: URL) -> TimeInterval {
         let d = (try? url.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast
         return Date().timeIntervalSince(d)
@@ -207,22 +233,34 @@ final class GuideEngine {
     private func ensure(_ key: String, _ url: String, maxAge: TimeInterval) -> URL? {
         let dest = file(key)
         if FileManager.default.fileExists(atPath: dest.path), age(dest) < maxAge { return dest }
-        guard let remote = URL(string: url) else { return FileManager.default.fileExists(atPath: dest.path) ? dest : nil }
-        let sem = DispatchSemaphore(value: 0)
-        var tmp: URL?
-        var req = URLRequest(url: remote, timeoutInterval: 180)
-        req.setValue("Mozilla/5.0 (TVOD)", forHTTPHeaderField: "User-Agent")
-        URLSession.shared.downloadTask(with: req) { loc, resp, _ in
-            if let loc = loc, ((resp as? HTTPURLResponse)?.statusCode ?? 200) < 400 {
-                let keep = Store.cacheDir.appendingPathComponent("epg-\(key).download")
-                try? FileManager.default.removeItem(at: keep)
-                try? FileManager.default.moveItem(at: loc, to: keep)
-                tmp = keep
-            }
-            sem.signal()
-        }.resume()
-        sem.wait()
-        guard let got = tmp else { return FileManager.default.fileExists(atPath: dest.path) ? dest : nil }
+        guard let remote = URL(string: url), !url.isEmpty else {
+            log("\(key): sin dirección")
+            return FileManager.default.fileExists(atPath: dest.path) ? dest : nil
+        }
+        var got: URL?
+        for attempt in 1...3 where got == nil {
+            let sem = DispatchSemaphore(value: 0)
+            var req = URLRequest(url: remote)
+            req.setValue("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Safari/605.1.15", forHTTPHeaderField: "User-Agent")
+            let started = Date()
+            session.downloadTask(with: req) { loc, resp, err in
+                let code = (resp as? HTTPURLResponse)?.statusCode ?? 0
+                if let loc = loc, code > 0, code < 400 {
+                    let keep = Store.cacheDir.appendingPathComponent("epg-\(key).download")
+                    try? FileManager.default.removeItem(at: keep)
+                    try? FileManager.default.moveItem(at: loc, to: keep)
+                    got = keep
+                    let size = (try? keep.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
+                    self.log("\(key): descargado (\(code), \(size / 1024) KB, \(Int(Date().timeIntervalSince(started))) s)")
+                } else {
+                    self.log("\(key): intento \(attempt) falló (\(code)) \(err?.localizedDescription ?? "")")
+                }
+                sem.signal()
+            }.resume()
+            sem.wait()
+            if got == nil && attempt < 3 { Thread.sleep(forTimeInterval: Double(attempt) * 5) }
+        }
+        guard let got = got else { return FileManager.default.fileExists(atPath: dest.path) ? dest : nil }
         defer { try? FileManager.default.removeItem(at: got) }
         let head = (try? FileHandle(forReadingFrom: got))?.readData(ofLength: 2) ?? Data()
         let out = Store.cacheDir.appendingPathComponent("epg-\(key).new")
@@ -238,7 +276,10 @@ final class GuideEngine {
             p.standardError = FileHandle.nullDevice
             do { try p.run(); p.waitUntilExit() } catch { return nil }
             try? fh.close()
-            if p.terminationStatus != 0 { return FileManager.default.fileExists(atPath: dest.path) ? dest : nil }
+            if p.terminationStatus != 0 {
+                log("\(key): no se pudo descomprimir")
+                return FileManager.default.fileExists(atPath: dest.path) ? dest : nil
+            }
         } else {
             try? FileManager.default.moveItem(at: got, to: out)
         }
@@ -247,6 +288,9 @@ final class GuideEngine {
         indexCache[key] = nil
         return dest
     }
+
+    /// A source failed last time: try again (every 10 minutes) instead of waiting hours.
+    var needsRetry: Bool { retryAt.map { Date() >= $0 } ?? false }
 
     func refresh(doc: FavDoc, acc: XtreamAccount?, force: Bool, done: @escaping ([String: [Program]]) -> Void) {
         queue.async {
@@ -257,23 +301,40 @@ final class GuideEngine {
             var wanted: [String: Set<String>] = [:]
             for f in doc.channels { for e in f.epg { wanted[e.src, default: []].insert(e.id) } }
             var found: [String: [String: [Program]]] = [:]
-            for (src, ids) in wanted {
-                guard let url = srcs[src], let path = self.ensure(src, url, maxAge: force ? 600 : 6 * 3600) else { continue }
-                found[src] = GuideParser.parse(file: path, wanted: ids)
-            }
-            let now = Date()
-            var map: [String: [Program]] = [:]
-            for f in doc.channels {
-                for e in f.epg {
-                    guard let items = found[e.src]?[e.id],
-                          items.contains(where: { $0.stop > now && $0.start < now.addingTimeInterval(12 * 3600) }) else { continue }
-                    let shift = TimeInterval(e.offset * 60)
-                    map[f.key] = items.map { Program(start: $0.start.addingTimeInterval(shift), stop: $0.stop.addingTimeInterval(shift),
-                                                     title: $0.title, desc: $0.desc) }
-                    break
+            var failed = false
+            func build() -> [String: [Program]] {
+                let now = Date()
+                var map: [String: [Program]] = [:]
+                for f in doc.channels {
+                    for e in f.epg {
+                        guard let items = found[e.src]?[e.id],
+                              items.contains(where: { $0.stop > now && $0.start < now.addingTimeInterval(12 * 3600) }) else { continue }
+                        let shift = TimeInterval(e.offset * 60)
+                        map[f.key] = items.map { Program(start: $0.start.addingTimeInterval(shift), stop: $0.stop.addingTimeInterval(shift),
+                                                         title: $0.title, desc: $0.desc) }
+                        break
+                    }
                 }
+                return map
             }
+            let order = wanted.keys.sorted { a, b in (a == "srv" ? 1 : 0, a) < (b == "srv" ? 1 : 0, b) }
+            for src in order {
+                guard let ids = wanted[src] else { continue }
+                guard let url = srcs[src], let path = self.ensure(src, url, maxAge: force ? 600 : 6 * 3600) else {
+                    failed = true
+                    continue
+                }
+                let got = GuideParser.parse(file: path, wanted: ids)
+                found[src] = got
+                self.log("\(src): \(got.count) de \(ids.count) canales con programación")
+                // what's ready shows up right away (the server's file is big and can take minutes)
+                let partial = build()
+                DispatchQueue.main.async { done(partial) }
+            }
+            let map = build()
+            self.log("guía lista: \(map.count) de \(doc.channels.count) canales")
             self.lastRefresh = Date()
+            self.retryAt = failed ? Date().addingTimeInterval(600) : nil
             Cloud.shared.setGuide(Self.summary(map))
             DispatchQueue.main.async { done(map) }
         }
