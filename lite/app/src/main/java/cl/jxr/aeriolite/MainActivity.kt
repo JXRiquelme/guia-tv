@@ -3609,7 +3609,18 @@ class MainActivity : Activity() {
         }
         val ch = channels.getOrNull(current) ?: return null
         val now = Guide.nowNext(guide[ch.tvgId], System.currentTimeMillis()).first
-        return CastMedia(streamUrl(ch), ch.name, now?.title.orEmpty(), ch.logo, live = true, ext = "", positionMs = 0)
+        val urls = ch.options.map { it.url }
+        val at = altIndex(ch)
+        val others = (urls.drop(at + 1) + urls.take(at)).filter { it != streamUrl(ch) }
+        return CastMedia(streamUrl(ch), ch.name, now?.title.orEmpty(), ch.logo, live = true, ext = "", positionMs = 0,
+            alts = others, onOption = { url ->
+                val i = ch.options.indexOfFirst { it.url == url }
+                if (i >= 0) {
+                    prefs.edit().putInt("alt_" + ch.name, i).apply()
+                    if (::portraitOption.isInitialized) updatePortraitBar()
+                    Toast.makeText(this, "La TV no reproduce esa señal de ${ch.name}: se usa ${ch.options[i].label}.", Toast.LENGTH_LONG).show()
+                }
+            })
     }
 
     private fun castMenu() {
@@ -3818,8 +3829,14 @@ class MainActivity : Activity() {
         castLabel.visibility = View.GONE
         hideStatus()
         val w = vod
+        if (w != null && lastPositionMs > 0) history.update(w, lastPositionMs, w.duration)
+        // the app is closed or in the background (e.g. the TV was turned off): stay quiet;
+        // coming back to the app starts the phone again
+        if (!lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED)) {
+            releasePlayer()
+            return
+        }
         if (w != null) {
-            if (lastPositionMs > 0) history.update(w, lastPositionMs, w.duration)
             showStatus("Cargando…")
             main.postDelayed({ if (castingTo == null && vod === w) playVod(w) }, 1200)
         } else if (channels.isNotEmpty() && browser.visibility != View.VISIBLE) {

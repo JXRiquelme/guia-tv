@@ -211,7 +211,7 @@ class Caster(
             CastProxy.onNewAddress = { address ->
                 if (token == loadToken && session.isConnected) sendTo(session, m, address, true)
             }
-            CastProxy.start(context, m.url, m.title) { address ->
+            CastProxy.start(context, m.url, m.title, m.alts, m.onOption) { address ->
                 if (token != loadToken) return@start
                 if (address != null) sendTo(session, m, address, true)
                 else failed("No se pudo preparar el canal para la TV. ${CastProxy.lastError.orEmpty()}")

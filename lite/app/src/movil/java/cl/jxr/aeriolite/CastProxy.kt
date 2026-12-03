@@ -80,7 +80,8 @@ object CastProxy {
     @Volatile private var port = 0
 
     /** Starts (or switches to) [url]. [ready] gets the address for the TV once the first pieces exist, or null. */
-    fun start(context: Context, url: String, title: String, ready: (String?) -> Unit) {
+    fun start(context: Context, url: String, title: String, alts: List<String> = emptyList(),
+              onOption: ((String) -> Unit)? = null, ready: (String?) -> Unit) {
         val app = context.applicationContext
         val gen = ++generation
         val switching = running || synchronized(upstreams) { upstreams.isNotEmpty() }
@@ -115,6 +116,18 @@ object CastProxy {
                 val until = System.currentTimeMillis() + 25_000
                 while (System.currentTimeMillis() < until && gen == generation) {
                     if (playlist.exists() && playlist.readText().split("#EXTINF").size >= 3) {
+                        // Chromecast only decodes H.264 / H.265: an MPEG-2 signal would be sound only
+                        if (!playableVideo(File(d, "init.mp4"))) {
+                            if (alts.isNotEmpty()) {
+                                val next = alts.first()
+                                main.post {
+                                    if (gen != generation) return@post
+                                    onOption?.invoke(next)
+                                    start(app, next, title, alts.drop(1), onOption, ready)
+                                }
+                            } else fail(gen, ready, "Esta señal usa un formato de video (MPEG-2) que la TV no puede reproducir. Prueba otra opción del canal.")
+                            return@Thread
+                        }
                         val a = "http://$ip:${s.localPort}/hls/$gen/live.m3u8"
                         // earlier channels are no longer needed
                         base.listFiles()?.forEach { if (it.name != gen.toString()) it.deleteRecursively() }
@@ -131,6 +144,14 @@ object CastProxy {
                 fail(gen, ready, e.message ?: "No se pudo preparar la transmisión.")
             }
         }.start()
+    }
+
+    /** The conversion's header says which video it carries: H.264 (avc1) or H.265 (hvc1/hev1). */
+    private fun playableVideo(init: File): Boolean {
+        if (!init.exists()) return true
+        val b = try { init.readBytes() } catch (_: Exception) { return true }
+        val text = String(b, Charsets.ISO_8859_1)
+        return listOf("avc1", "avc3", "hvc1", "hev1").any { text.contains(it) }
     }
 
     private fun fail(gen: Int, ready: (String?) -> Unit, message: String) {
