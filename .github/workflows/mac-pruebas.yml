@@ -46,8 +46,9 @@ jobs:
           shot 4-editor 40 -xtreamJSON "$ACC" -show editor
           shot 5-lista 50 -xtreamJSON "$ACC" -show panel
           shot 6-guia 70 -xtreamJSON "$ACC" -show epg
+          cp ~/Library/Caches/AerioLite/guia-registro.txt capturas/ 2>/dev/null || true
           ls -la capturas
-          cd capturas && zip -q ../capturas-mac.zip *.png
+          cd capturas && zip -q ../capturas-mac.zip *.png *.txt 2>/dev/null || zip -q ../capturas-mac.zip *.png
       - name: Subir capturas
         uses: softprops/action-gh-release@v2
         with:
