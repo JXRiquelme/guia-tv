@@ -359,8 +359,12 @@ class MainActivity : Activity() {
         main.postDelayed(ticker, 30_000)
     }
 
+    /** Between onStart and onStop: the app is on screen (or in picture-in-picture). */
+    private var visibleNow = false
+
     override fun onStart() {
         super.onStart()
+        visibleNow = true
         if (isTv) {
             if (remoteReceiver == null) remoteReceiver = RemoteReceiver(this) { handleRemote(it) }
             remoteReceiver?.start()
@@ -442,6 +446,7 @@ class MainActivity : Activity() {
 
     override fun onStop() {
         super.onStop()
+        visibleNow = false
         remoteReceiver?.stop()
         caster?.cool()
         saveVodProgress()
@@ -3832,7 +3837,7 @@ class MainActivity : Activity() {
         if (w != null && lastPositionMs > 0) history.update(w, lastPositionMs, w.duration)
         // the app is closed or in the background (e.g. the TV was turned off): stay quiet;
         // coming back to the app starts the phone again
-        if (!lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED)) {
+        if (!visibleNow) {
             releasePlayer()
             return
         }
