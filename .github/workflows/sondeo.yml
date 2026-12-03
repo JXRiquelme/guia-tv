@@ -8,6 +8,9 @@ on:
       ids:
         description: "Números de canal del proveedor separados por espacio"
         required: true
+      copia:
+        description: "Segundos de copia para buscar cortes (0 = solo formato)"
+        default: "0"
 
 jobs:
   sondear:
@@ -19,6 +22,7 @@ jobs:
         env:
           SRC: ${{ secrets.SERVER_XMLTV_URL }}
           IDS: ${{ inputs.ids }}
+          COPIA: ${{ inputs.copia }}
         run: |
           python3 - <<'PY'
           import os, urllib.parse, subprocess, json, re
@@ -28,15 +32,17 @@ jobs:
               url = f"{base}/live/{q['username']}/{q['password']}/{sid}.ts"
               print(f"===== canal {sid}", flush=True)
               try:
-                  r = subprocess.run(["ffprobe","-v","error","-user_agent","VLC/3.0.20 LibVLC/3.0.20","-analyzeduration","5000000","-probesize","5000000",
+                  r = subprocess.run(["ffprobe","-v","error","-user_agent","VLC/3.0.20 LibVLC/3.0.20","-analyzeduration","3000000","-probesize","3000000",
                       "-show_entries","stream=index,codec_type,codec_name,profile,width,height,field_order,r_frame_rate,sample_rate,channels,bit_rate",
                       "-of","json",url], capture_output=True, text=True, timeout=60)
-                  for s in json.loads(r.stdout or "{}").get("streams", []): print("  ", s)
-                  if r.stderr: print("  err:", r.stderr.replace(q['password'],'***').replace(q['username'],'***')[:300])
+                  st = json.loads(r.stdout or "{}").get("streams", [])
+                  print("   RESUMEN", sid, " | ".join(f"{s.get('codec_type')}:{s.get('codec_name')} {s.get('width','')}x{s.get('height','')} {s.get('field_order','')} {s.get('r_frame_rate','')}" for s in st) or "sin datos", flush=True)
+                  if r.stderr and not st: print("  err:", r.stderr.replace(q['password'],'***').replace(q['username'],'***')[:200])
               except Exception as e: print("  probe error", type(e).__name__)
+              if os.environ.get("COPIA","0") == "0": continue
               try:
                   r = subprocess.run(["ffmpeg","-hide_banner","-loglevel","warning","-user_agent","VLC/3.0.20 LibVLC/3.0.20","-i",url,
-                      "-t","20","-map","0:v:0","-map","0:a:0?","-c","copy","-f","null","-"], capture_output=True, text=True, timeout=150)
+                      "-t",os.environ.get("COPIA","20"),"-map","0:v:0","-map","0:a:0?","-c","copy","-f","null","-"], capture_output=True, text=True, timeout=150)
                   lines = [l.replace(q['password'],'***').replace(q['username'],'***') for l in r.stderr.splitlines() if l.strip()]
                   print("   90 s de copia:", len(lines), "avisos")
                   for l in lines[:25]: print("    ", l[:200])
