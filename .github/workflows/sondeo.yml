@@ -1,0 +1,44 @@
+name: Sondear canales (formato de video)
+
+# Revisa el formato de algunos canales del proveedor (códec, entrelazado, cortes).
+# Solo imprime datos técnicos; nunca la dirección del canal ni las credenciales.
+on:
+  workflow_dispatch:
+    inputs:
+      ids:
+        description: "Números de canal del proveedor separados por espacio"
+        required: true
+
+jobs:
+  sondear:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Instalar ffmpeg
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg >/dev/null
+      - name: Sondear
+        env:
+          SRC: ${{ secrets.SERVER_XMLTV_URL }}
+          IDS: ${{ inputs.ids }}
+        run: |
+          python3 - <<'PY'
+          import os, urllib.parse, subprocess, json, re
+          u = urllib.parse.urlparse(os.environ["SRC"]); q = dict(urllib.parse.parse_qsl(u.query))
+          base = f"{u.scheme}://{u.netloc}"
+          for sid in os.environ["IDS"].split():
+              url = f"{base}/live/{q['username']}/{q['password']}/{sid}.ts"
+              print(f"===== canal {sid}", flush=True)
+              try:
+                  r = subprocess.run(["ffprobe","-v","error","-user_agent","VLC/3.0.20 LibVLC/3.0.20","-analyzeduration","5000000","-probesize","5000000",
+                      "-show_entries","stream=index,codec_type,codec_name,profile,width,height,field_order,r_frame_rate,sample_rate,channels,bit_rate",
+                      "-of","json",url], capture_output=True, text=True, timeout=60)
+                  for s in json.loads(r.stdout or "{}").get("streams", []): print("  ", s)
+                  if r.stderr: print("  err:", r.stderr.replace(q['password'],'***').replace(q['username'],'***')[:300])
+              except Exception as e: print("  probe error", type(e).__name__)
+              try:
+                  r = subprocess.run(["ffmpeg","-hide_banner","-loglevel","warning","-user_agent","VLC/3.0.20 LibVLC/3.0.20","-i",url,
+                      "-t","90","-map","0:v:0","-map","0:a:0?","-c","copy","-f","null","-"], capture_output=True, text=True, timeout=150)
+                  lines = [l.replace(q['password'],'***').replace(q['username'],'***') for l in r.stderr.splitlines() if l.strip()]
+                  print("   90 s de copia:", len(lines), "avisos")
+                  for l in lines[:25]: print("    ", l[:200])
+              except Exception as e: print("  copia error", type(e).__name__)
+          PY
