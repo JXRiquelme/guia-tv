@@ -195,6 +195,13 @@ struct RootView: View {
                 ChannelEditorView(key: app.editingKey ?? "").environmentObject(app)
             }
             .sheet(isPresented: $app.showSources) { GuideSourcesView().environmentObject(app) }
+            .sheet(item: $app.addFromPlayer) { s in AddFavoriteView(stream: s).environmentObject(app) }
+            .alert(item: $app.removeAsk) { f in
+                Alert(title: Text("¿Quitar \(f.name) de tus canales?"),
+                      message: Text("Sigue reproduciéndose hasta que cambies de canal."),
+                      primaryButton: .destructive(Text("Quitar")) { app.removeCurrentFavorite(f) },
+                      secondaryButton: .cancel(Text("Cancelar")))
+            }
             .animation(.easeOut(duration: 0.2), value: app.browserOpen)
             .animation(.easeOut(duration: 0.2), value: app.moreOpen)
             .animation(.easeOut(duration: 0.18), value: app.showInfo)
@@ -1100,6 +1107,14 @@ struct TopButtons: View {
                 Image(systemName: "pip.enter").font(.system(size: 18, weight: .semibold)).foregroundColor(.white)
                     .frame(width: 46, height: 46).glass(Circle())
             }.buttonStyle(.plain)
+            if app.vod == nil, app.favDoc != nil, let ch = app.currentChannel {
+                let inList = app.favorite(for: ch) != nil
+                Button { app.toggleFavoriteCurrent() } label: {
+                    Image(systemName: inList ? "star.fill" : "star").font(.system(size: 18, weight: .semibold))
+                        .foregroundColor(inList ? Theme.accent : .white)
+                        .frame(width: 46, height: 46).glass(Circle())
+                }.buttonStyle(.plain).help(inList ? "Quitar de mis canales" : "Agregar a mis canales")
+            }
             Button { app.showStats.toggle() } label: {
                 Image(systemName: "info.circle").font(.system(size: 18, weight: .semibold))
                     .foregroundColor(app.showStats ? Theme.accent : .white)

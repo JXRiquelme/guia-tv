@@ -43,6 +43,8 @@ final class AppModel: ObservableObject {
     @Published var moreQuery = ""
     @Published var moreMessage: String?
     @Published var editingKey: String?
+    @Published var addFromPlayer: LiveStream?
+    @Published var removeAsk: Favorite?
     @Published var showSources = false
     @Published var guideVersion = 0
     var moreCache: [String: [LiveStream]] = [:]
@@ -140,7 +142,7 @@ final class AppModel: ObservableObject {
     private var playToken = 0
     private var infoTimer: Timer?
     private var vodBarTimer: Timer?
-    private var zapTimer: Timer?
+    var zapTimer: Timer?
     private var saveTimer: Timer?
     private var clockTimer: Timer?
     private var keyMonitor: Any?
@@ -856,8 +858,8 @@ final class AppModel: ObservableObject {
             if moreOpen { closeMore() }
             if browserOpen { closeBrowser() }
             if !showPanel { togglePanel() }
-        case .movies: closeMore(); openBrowser(series: false)
-        case .series: closeMore(); openBrowser(series: true)
+        case .movies: closeMore(resume: false); openBrowser(series: false)
+        case .series: closeMore(resume: false); openBrowser(series: true)
         case .more: openMore()
         }
     }

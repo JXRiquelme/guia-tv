@@ -375,7 +375,8 @@ extension AppModel {
         }
         let playing = currentChannel
         channels = list
-        if keepPlaying, let p = playing, let same = list.firstIndex(where: { $0.name == p.name }) { current = same }
+        if keepPlaying, let p = playing,
+           let same = list.firstIndex(where: { $0.name == p.name }) ?? list.firstIndex(where: { $0.url == p.url }) { current = same }
         refreshGuide(force: false)
     }
 
@@ -442,6 +443,8 @@ extension AppModel {
         showPanel = false
         showEPG = false
         if browserOpen { browserOpen = false; openSeries = nil }
+        // the channel stops while browsing the list (it comes back on leaving)
+        else if !moreOpen && vod == nil { zapTimer?.invalidate(); mpv.stop() }
         withAnimation(.easeOut(duration: 0.2)) { moreOpen = true }
         if moreCats.isEmpty {
             moreMessage = "Cargando categorías…"
@@ -461,7 +464,35 @@ extension AppModel {
         }
     }
 
-    func closeMore() { withAnimation(.easeOut(duration: 0.2)) { moreOpen = false } }
+    func closeMore(resume: Bool = true) {
+        guard moreOpen else { return }
+        withAnimation(.easeOut(duration: 0.2)) { moreOpen = false }
+        if resume && !browserOpen && vod == nil && !channels.isEmpty { play(current) }
+    }
+
+    // MARK: Star (add / remove the channel being watched)
+
+    func toggleFavoriteCurrent() {
+        guard vod == nil, let ch = currentChannel else { return }
+        if let f = favorite(for: ch) { removeAsk = f; return }
+        if ch.tvgId.hasPrefix("x:") {
+            let id = String(ch.tvgId.dropFirst(2))
+            addFromPlayer = (extraStream?.id == id ? extraStream : nil)
+                ?? LiveStream(id: id, name: ch.name, icon: ch.logo, epgId: "", categoryId: "")
+        }
+    }
+
+    /// Takes it out of "Mis canales" and keeps it playing (as if opened from "Más canales").
+    func removeCurrentFavorite(_ f: Favorite) {
+        if let ch = currentChannel, favorite(for: ch)?.key == f.key {
+            let opt = f.options.indices.contains(altIndex(ch)) ? f.options[altIndex(ch)] : f.options.first
+            if let o = opt {
+                extraStream = LiveStream(id: o.stream, name: f.name, icon: f.logo,
+                                         epgId: f.epg.first { $0.src == "srv" }?.id ?? "", categoryId: "")
+            }
+        }
+        removeFavorite(f.key)
+    }
 
     func selectMoreCategory(_ id: String) {
         guard let acc = xtream() else { return }
@@ -507,7 +538,7 @@ extension AppModel {
     func playExtra(_ s: LiveStream) {
         extraStream = s
         if let doc = favDoc { applyFavorites(doc, keepPlaying: false) }
-        closeMore()
+        closeMore(resume: false)
         if let i = channels.firstIndex(where: { $0.tvgId == "x:" + s.id }) { play(i) }
     }
 
@@ -724,7 +755,7 @@ struct AddFavoriteView: View {
             }
         }
         .padding(22).frame(width: 520)
-        .onAppear { name = stream.name; picked = [stream.id] }
+        .onAppear { name = stream.name; picked = [stream.id]; app.loadAllLive() }
     }
 }
 
