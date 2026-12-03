@@ -1,10 +1,10 @@
-Actualizado: 2026-12-02 02:28 UTC
+Actualizado: 2026-12-03 07:20 UTC
 
-fuente cl: 2744 programas usados
-fuente srv: 6718 programas usados
-fuente ar: 416 programas usados
-fuente dtv: 184 programas usados
-fuente es: 599 programas usados
+fuente cl: 3176 programas usados
+fuente srv: 6645 programas usados
+fuente ar: 479 programas usados
+fuente dtv: 179 programas usados
+fuente es: 562 programas usados
 canal13          cl / Canal.13.de.Chile.cl (ajuste +0 min)
 t13              srv / C13T13 (ajuste +0 min)
 13c              srv / C13CABH (ajuste +0 min)
