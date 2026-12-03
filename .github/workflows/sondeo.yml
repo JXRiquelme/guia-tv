@@ -36,7 +36,7 @@ jobs:
               except Exception as e: print("  probe error", type(e).__name__)
               try:
                   r = subprocess.run(["ffmpeg","-hide_banner","-loglevel","warning","-user_agent","VLC/3.0.20 LibVLC/3.0.20","-i",url,
-                      "-t","90","-map","0:v:0","-map","0:a:0?","-c","copy","-f","null","-"], capture_output=True, text=True, timeout=150)
+                      "-t","20","-map","0:v:0","-map","0:a:0?","-c","copy","-f","null","-"], capture_output=True, text=True, timeout=150)
                   lines = [l.replace(q['password'],'***').replace(q['username'],'***') for l in r.stderr.splitlines() if l.strip()]
                   print("   90 s de copia:", len(lines), "avisos")
                   for l in lines[:25]: print("    ", l[:200])
