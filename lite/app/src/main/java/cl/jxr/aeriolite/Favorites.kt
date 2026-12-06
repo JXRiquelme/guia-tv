@@ -141,20 +141,48 @@ class GuideEngine(private val dir: File) {
 
     private fun file(key: String) = File(dir, "epg-$key.xml")
 
+    /** A source failed last time: try again (every 10 minutes) instead of waiting hours. */
+    @Volatile private var retryAt = 0L
+    val needsRetry get() = retryAt in 1..System.currentTimeMillis()
+
+    /** Small record of what happened with each source (no addresses or passwords). */
+    private val log = ArrayList<String>()
+    private fun log(line: String) = synchronized(log) {
+        log.add(java.text.SimpleDateFormat("dd-MM HH:mm:ss", java.util.Locale.US).format(java.util.Date()) + "  " + line)
+        while (log.size > 200) log.removeAt(0)
+        try { File(dir, "guia-registro.txt").writeText(log.joinToString("\n")) } catch (_: Exception) { }
+    }
+    fun logText(): String = synchronized(log) { log.takeLast(30).joinToString("\n") }
+
     private fun ensure(src: Favorites.Source, maxAgeMs: Long): File? {
         val dest = file(src.key)
         if (dest.exists() && System.currentTimeMillis() - dest.lastModified() < maxAgeMs) return dest
+        if (src.url.isEmpty()) { log("${src.key}: sin dirección"); return dest.takeIf { it.exists() } }
         val tmp = File(dir, "epg-${src.key}.download")
         try {
-            Net.download(src.url, tmp)
+            var attempt = 0
+            while (true) {
+                attempt++
+                val started = System.currentTimeMillis()
+                try {
+                    Net.download(src.url, tmp)
+                    log("${src.key}: descargado (${tmp.length() / 1024} KB, ${(System.currentTimeMillis() - started) / 1000} s)")
+                    break
+                } catch (e: Exception) {
+                    log("${src.key}: intento $attempt falló (${e.javaClass.simpleName})")
+                    if (attempt >= 3) throw e
+                    Thread.sleep(attempt * 5000L)
+                }
+            }
             val gz = tmp.inputStream().use { val b = ByteArray(2); it.read(b) == 2 && b[0] == 0x1f.toByte() && b[1] == 0x8b.toByte() }
             val out = File(dir, "epg-${src.key}.new")
             if (gz) GZIPInputStream(tmp.inputStream().buffered(64 * 1024)).use { i -> out.outputStream().use { i.copyTo(it, 64 * 1024) } }
             else tmp.copyTo(out, overwrite = true)
             out.renameTo(dest).let { if (!it) { out.copyTo(dest, true); out.delete() } }
             synchronized(indexCache) { indexCache.remove(src.key) }
-        } catch (e: Exception) {
+        } catch (e: Throwable) {
             // keep the last copy if there is one
+            log("${src.key}: no se pudo actualizar (${e.javaClass.simpleName})")
         } finally {
             tmp.delete()
         }
@@ -162,28 +190,42 @@ class GuideEngine(private val dir: File) {
     }
 
     /** Builds the guide for these channels (run off the main thread). Returns channel key -> programs. */
-    fun build(doc: FavDoc, acc: XtreamAccount?, force: Boolean): Map<String, List<Program>> {
+    fun build(doc: FavDoc, acc: XtreamAccount?, force: Boolean,
+              partial: ((Map<String, List<Program>>) -> Unit)? = null): Map<String, List<Program>> {
         val srcs = Favorites.sources(doc, acc).associateBy { it.key }
         val wanted = HashMap<String, HashSet<String>>()
         doc.channels.forEach { f -> f.epg.forEach { wanted.getOrPut(it.src) { HashSet() }.add(it.id) } }
         val found = HashMap<String, Map<String, List<Program>>>()
         val now = System.currentTimeMillis()
-        for ((src, ids) in wanted) {
-            val s = srcs[src] ?: continue
-            val f = ensure(s, if (force) 10 * 60_000L else 6 * 3600_000L) ?: continue
-            found[src] = try { Guide.parse(f, ids, now) } catch (e: Exception) { emptyMap() }
-        }
-        val map = HashMap<String, List<Program>>()
-        for (f in doc.channels) {
-            for (e in f.epg) {
-                val items = found[e.src]?.get(e.id) ?: continue
-                if (items.none { it.stop > now && it.start < now + 12 * 3600_000L }) continue
-                val shift = e.offset * 60_000L
-                map[f.key] = if (shift == 0L) items else items.map { it.copy(start = it.start + shift, stop = it.stop + shift) }
-                break
+        fun assemble(): Map<String, List<Program>> {
+            val map = HashMap<String, List<Program>>()
+            for (f in doc.channels) {
+                for (e in f.epg) {
+                    val items = found[e.src]?.get(e.id) ?: continue
+                    if (items.none { it.stop > now && it.start < now + 12 * 3600_000L }) continue
+                    val shift = e.offset * 60_000L
+                    map[f.key] = if (shift == 0L) items else items.map { it.copy(start = it.start + shift, stop = it.stop + shift) }
+                    break
+                }
             }
+            return map
         }
+        var failed = false
+        // small sources first; the server's (largest) last, so the rest shows up meanwhile
+        for (src in wanted.keys.sortedBy { if (it == "srv") 1 else 0 }) {
+            val ids = wanted[src] ?: continue
+            val s = srcs[src] ?: continue
+            val f = ensure(s, if (force) 10 * 60_000L else 6 * 3600_000L)
+            if (f == null || System.currentTimeMillis() - f.lastModified() > 12 * 3600_000L) failed = true
+            if (f == null) continue
+            found[src] = try { Guide.parse(f, ids, now) } catch (e: Throwable) { log("$src: no se pudo leer (${e.javaClass.simpleName})"); emptyMap() }
+            log("$src: ${found[src]?.size ?: 0} de ${ids.size} canales con programación")
+            partial?.invoke(assemble())
+        }
+        val map = assemble()
+        log("guía lista: ${map.size} de ${doc.channels.size} canales")
         lastRefresh = System.currentTimeMillis()
+        retryAt = if (failed) System.currentTimeMillis() + 10 * 60_000L else 0L
         return map
     }
 

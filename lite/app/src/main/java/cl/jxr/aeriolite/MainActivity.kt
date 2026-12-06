@@ -468,7 +468,7 @@ class MainActivity : Activity() {
             if (epgBox.visibility == View.VISIBLE) epgView.invalidate()
             if (panel.visibility == View.VISIBLE) adapter.notifyDataSetChanged()
             if (favDoc != null) {
-                if (System.currentTimeMillis() - guideEngine.lastRefresh > 3 * 3600_000L) refreshGuide(false)
+                if (System.currentTimeMillis() - guideEngine.lastRefresh > 3 * 3600_000L || guideEngine.needsRetry) refreshGuide(false)
             } else {
                 val g = File(filesDir, "guia.xml")
                 if (channels.isNotEmpty() && System.currentTimeMillis() - g.lastModified() > GUIDE_MAX_AGE) refreshGuide(true)
@@ -571,16 +571,18 @@ class MainActivity : Activity() {
             if (guideBuilding) return
             guideBuilding = true
             val acc = xtream()
+            fun show(map: Map<String, List<Program>>) = main.post {
+                // each source adds its channels as soon as it is ready (older data stays meanwhile)
+                if (map.isNotEmpty()) guide = guide + map
+                if (::epgView.isInitialized) epgView.invalidate()
+                adapter.notifyDataSetChanged()
+                if (info.visibility == View.VISIBLE) updateInfo()
+            }
             io.execute {
-                val map = try { guideEngine.build(doc, acc, forceDownload) } catch (e: Exception) { emptyMap() }
-                if (map.isNotEmpty()) cloud.setGuide(guideEngine.summary(map))
-                main.post {
-                    guideBuilding = false
-                    if (map.isNotEmpty() || guide.isEmpty()) guide = map
-                    if (::epgView.isInitialized) epgView.invalidate()
-                    adapter.notifyDataSetChanged()
-                    if (info.visibility == View.VISIBLE) updateInfo()
-                }
+                val map = try { guideEngine.build(doc, acc, forceDownload) { show(it) } } catch (e: Throwable) { emptyMap() }
+                try { if (map.isNotEmpty()) cloud.setGuide(guideEngine.summary(map)) } catch (_: Throwable) { }
+                show(map)
+                main.post { guideBuilding = false }
             }
             return
         }
@@ -2803,7 +2805,18 @@ class MainActivity : Activity() {
 
     private fun openGuideSources() {
         val list = Favorites.sources(favDoc, xtream())
-        showPicker("Fuentes de guía", list.map { s -> s.name + if (Favorites.builtin.any { it.key == s.key }) "  (incluida)" else "" } + "＋ Agregar una fuente…", -1) { i ->
+        showPicker("Fuentes de guía", list.map { s -> s.name + if (Favorites.builtin.any { it.key == s.key }) "  (incluida)" else "" } +
+                "＋ Agregar una fuente…" + "↻ Actualizar la guía ahora" + "Ver qué pasó en la última actualización", -1) { i ->
+            if (i == list.size + 1) {
+                Toast.makeText(this, "Actualizando la guía… puede tardar unos minutos.", Toast.LENGTH_LONG).show()
+                refreshGuide(true)
+                return@showPicker
+            }
+            if (i == list.size + 2) {
+                val text = guideEngine.logText().ifEmpty { "Todavía no hay registro: la guía no se ha actualizado desde que se abrió la app." }
+                main.post { showPicker("Última actualización de la guía", text.lines().reversed(), -1) { } }
+                return@showPicker
+            }
             if (i == list.size) {
                 askText("Dirección de la guía (XMLTV, .xml o .xml.gz)", "https://", "https://…") { url ->
                     if (!url.startsWith("http") || url.length < 12) return@askText
