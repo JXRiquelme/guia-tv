@@ -3914,10 +3914,12 @@ class MainActivity : Activity() {
                 else -> emptyList()
             }
             val first = ch.options.size
-            val labels = ch.options.map { it.label } + extras + "Reproducción: ${codecModeNames[codecModeOf(ch)]}"
+            val labels = ch.options.map { it.label } + extras + "Reproducción: ${codecModeNames[codecModeOf(ch)]}" +
+                "Diagnóstico en pantalla: ${if (statsOn) "Activado" else "Desactivado"}"
             showPicker(ch.name, labels, altIndex(ch)) { pick ->
                 when {
-                    pick == labels.size - 1 -> main.post { chooseCodecMode(ch) }
+                    pick == labels.size - 1 -> toggleStats()
+                    pick == labels.size - 2 -> main.post { chooseCodecMode(ch) }
                     pick >= first -> when (labels[pick]) {
                         "Editar canal…" -> main.post { openChannelEditor(fav!!.key) }
                         else -> main.post { toggleFavoriteCurrent() }
