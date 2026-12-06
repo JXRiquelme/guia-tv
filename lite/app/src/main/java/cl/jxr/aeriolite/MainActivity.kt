@@ -568,7 +568,7 @@ class MainActivity : Activity() {
         // phones: the app builds the guide itself from the sources each channel uses
         val doc = favDoc
         if (doc != null) {
-            if (guideBuilding) return
+            if (guideBuilding) { guideAgain = true; return }
             guideBuilding = true
             val acc = xtream()
             fun show(map: Map<String, List<Program>>) = main.post {
@@ -578,12 +578,21 @@ class MainActivity : Activity() {
                 adapter.notifyDataSetChanged()
                 if (info.visibility == View.VISIBLE) updateInfo()
             }
-            io.execute {
+            // its own thread: downloading big guides must not delay opening channels (io is shared)
+            Thread {
+                android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_BACKGROUND)
                 val map = try { guideEngine.build(doc, acc, forceDownload) { show(it) } } catch (e: Throwable) { emptyMap() }
                 try { if (map.isNotEmpty()) cloud.setGuide(guideEngine.summary(map)) } catch (_: Throwable) { }
-                show(map)
-                main.post { guideBuilding = false }
-            }
+                main.post {
+                    // complete: what the channels say now (offsets, sources) replaces the old guide
+                    if (map.isNotEmpty()) guide = map
+                    if (::epgView.isInitialized) epgView.invalidate()
+                    adapter.notifyDataSetChanged()
+                    if (info.visibility == View.VISIBLE) updateInfo()
+                    guideBuilding = false
+                    if (guideAgain) { guideAgain = false; refreshGuide(false) }
+                }
+            }.start()
             return
         }
         val wanted = channels.mapNotNull { it.tvgId.ifEmpty { null } }.toSet()
@@ -2479,6 +2488,7 @@ class MainActivity : Activity() {
     private var favDoc: FavDoc? = null
     private val guideEngine by lazy { GuideEngine(filesDir) }
     @Volatile private var guideBuilding = false
+    private var guideAgain = false
     private var onboardingPending = false
 
     private fun favorites(ch: Channel): Favorite? = favDoc?.channels?.firstOrNull { it.key == ch.tvgId }
@@ -2571,7 +2581,9 @@ class MainActivity : Activity() {
     /** The player's channels from "Mis canales" (+ a channel opened from "Más canales", for now). */
     private fun applyFavorites(doc: FavDoc, startPlaying: Boolean) {
         val acc = xtream() ?: return
+        val guideChanged = favDoc?.let { old -> old.channels.map { it.key to it.epg } != doc.channels.map { it.key to it.epg } } ?: false
         favDoc = doc
+        if (guideChanged) main.post { refreshGuide(false) }
         val extra = channels.filter { it.extra }
         val list = Favorites.channels(doc, acc)
         val playing = channels.getOrNull(current)
@@ -3876,7 +3888,10 @@ class MainActivity : Activity() {
      */
     @Volatile private var codecMode = 0
     private val codecModeNames = listOf("Normal", "Audio alternativo", "Video alternativo", "Audio y video alternativos")
-    private fun codecModeOf(ch: Channel) = if (isTv) prefs.getInt("codec_" + ch.name, 0) else 0
+    /** The channel's own mode if it has one, otherwise the general one (Configuración). */
+    private fun codecModeOf(ch: Channel) = if (!isTv) 0 else
+        prefs.getInt("codec_" + ch.name, -1).let { if (it in codecModeNames.indices) it else prefs.getInt("codec_all", 0).coerceIn(0, 3) }
+    private fun ownCodecMode(ch: Channel) = prefs.getInt("codec_" + ch.name, -1).takeIf { it in codecModeNames.indices }
 
     private val codecSelector = androidx.media3.exoplayer.mediacodec.MediaCodecSelector { mime, secure, tunneling ->
         val list = androidx.media3.exoplayer.mediacodec.MediaCodecUtil.getDecoderInfos(mime, secure, tunneling)
@@ -3890,14 +3905,33 @@ class MainActivity : Activity() {
     }
 
     private fun chooseCodecMode(ch: Channel) {
-        val now = codecModeOf(ch)
-        showPicker("${ch.name}: reproducción", codecModeNames, now) { pick ->
-            if (pick != now) {
-                prefs.edit().putInt("codec_" + ch.name, pick).apply()
+        val before = codecModeOf(ch)
+        val general = codecModeNames[prefs.getInt("codec_all", 0).coerceIn(0, 3)]
+        val own = ownCodecMode(ch)
+        showPicker("${ch.name}: reproducción", listOf("Como el general ($general)") + codecModeNames, (own ?: -1) + 1) { pick ->
+            prefs.edit().apply { if (pick == 0) remove("codec_" + ch.name) else putInt("codec_" + ch.name, pick - 1) }.apply()
+            if (codecModeOf(ch) != before) {
                 player?.stop()
                 shutter.visibility = View.VISIBLE
                 play(current)
             } else showInfo(false)
+        }
+    }
+
+    /** Configuración (TV): the mode for every channel that has none of its own. */
+    private fun chooseGeneralCodecMode() {
+        val now = prefs.getInt("codec_all", 0).coerceIn(0, 3)
+        showPicker("Reproducción de todos los canales", codecModeNames, now) { pick ->
+            if (pick == now) return@showPicker
+            val ch = channels.getOrNull(current)
+            val before = ch?.let { codecModeOf(it) }
+            prefs.edit().putInt("codec_all", pick).apply()
+            if (ch != null && vod == null && codecModeOf(ch) != before) {
+                player?.stop()
+                shutter.visibility = View.VISIBLE
+                play(current)
+            }
+            Toast.makeText(this, "Reproducción general: ${codecModeNames[pick]}. Los canales con un modo propio lo mantienen.", Toast.LENGTH_LONG).show()
         }
     }
 
@@ -3914,7 +3948,8 @@ class MainActivity : Activity() {
                 else -> emptyList()
             }
             val first = ch.options.size
-            val labels = ch.options.map { it.label } + extras + "Reproducción: ${codecModeNames[codecModeOf(ch)]}" +
+            val labels = ch.options.map { it.label } + extras +
+                ("Reproducción: ${codecModeNames[codecModeOf(ch)]}" + if (ownCodecMode(ch) == null) " (general)" else "") +
                 "Diagnóstico en pantalla: ${if (statsOn) "Activado" else "Desactivado"}"
             showPicker(ch.name, labels, altIndex(ch)) { pick ->
                 when {
@@ -3989,14 +4024,14 @@ class MainActivity : Activity() {
             google,
             "Diagnóstico (datos técnicos en pantalla):  ${if (statsOn) "Activado" else "Desactivado"}",
         ) + listOf(
-            if (isTv) "Reproducción de este canal" else "Quitar rayas en movimiento (entrelazado):  ${deintNames[prefs.getInt("deint", 0)]}",
+            if (isTv) "Reproducción de todos los canales:  ${codecModeNames[prefs.getInt("codec_all", 0).coerceIn(0, 3)]}" else "Quitar rayas en movimiento (entrelazado):  ${deintNames[prefs.getInt("deint", 0)]}",
             "Editar este canal" + (channels.getOrNull(current)?.let { ":  ${it.name}" } ?: ""),
             "Volver a la lista predeterminada de canales",
         ), -1) { pick ->
             when (pick) {
                 4 -> openGoogleAccount()
                 5 -> toggleStats()
-                6 -> if (isTv) channels.getOrNull(current)?.let { ch -> main.post { chooseCodecMode(ch) } } else
+                6 -> if (isTv) main.post { chooseGeneralCodecMode() } else
                     showPicker("Quitar rayas en movimiento", deintNames.toList(), prefs.getInt("deint", 0)) { d ->
                     prefs.edit().putInt("deint", d).apply()
                     reopenPlayer()
