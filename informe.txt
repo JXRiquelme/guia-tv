@@ -1,48 +1,48 @@
-Actualizado: 2026-12-06 20:31 UTC
+Actualizado: 2026-12-07 08:10 UTC
 
-fuente cl: 2738 programas usados
-fuente srv: 6664 programas usados
-fuente ar: 392 programas usados
-fuente dtv: 163 programas usados
-fuente es: 484 programas usados
+fuente cl: 3196 programas usados
+fuente srv: error al descargar (<urlopen error [Errno 111] Connection refused>)
+fuente ar: 418 programas usados
+fuente dtv: 170 programas usados
+fuente es: 507 programas usados
 canal13          cl / Canal.13.de.Chile.cl (ajuste +0 min)
-t13              srv / C13T13 (ajuste +0 min)
-13c              srv / C13CABH (ajuste +0 min)
+t13              sin guía
+13c              sin guía
 chv              cl / Canal.Chilevisión.(CHV).cl (ajuste +0 min)
 mega             cl / Canal.Mega.(Chile).cl (ajuste +0 min)
 tvn              cl / Canal.TVN.(Chile).cl (ajuste +0 min)
 lared            cl / Canal.La.Red.(Chile).cl (ajuste +0 min)
-tvmas            srv / TVMAS (ajuste +0 min)
+tvmas            sin guía
 24horas          cl / Canal.24.Horas.(Chile).cl (ajuste +0 min)
 cnnchile         cl / Canal.CNN.Chile.cl (ajuste +0 min)
-etc              srv / ETCHD (ajuste +0 min)
+etc              sin guía
 telemundo        cl / Canal.Telemundo.(Chile).cl (ajuste +0 min)
 ae               cl / Canal.A&E.(Chile).cl (ajuste +0 min)
 axn              cl / Canal.AXN.(Chile).cl (ajuste +0 min)
 fx               cl / Canal.FX.(Chile).cl (ajuste +0 min)
-amcseries        srv / CHICUS (ajuste +0 min)
+amcseries        sin guía
 mtv              cl / Canal.MTV.(Chile).cl (ajuste +0 min)
 sony             cl / Canal.Sony.(Chile).cl (ajuste +0 min)
 star             cl / Canal.Star.Channel.(Chile).cl (ajuste +0 min)
 usa              ar / Canal.USA.Network.(Argentina).ar (ajuste +0 min)
-tntseries        srv / TNTSPAH (ajuste +0 min)
-adultswim        srv / ADSMH (ajuste +0 min)
-trutv            srv / GTRUTV (ajuste +0 min)
-universaltv      srv / UNILAHD (ajuste +0 min)
-warner           srv / WARCOL (ajuste -120 min)
+tntseries        sin guía
+adultswim        sin guía
+trutv            sin guía
+universaltv      sin guía
+warner           cl / Canal.Warner.TV.(Chile).cl (ajuste +0 min)
 cinemax          cl / Canal.Cinemax.(Chile).cl (ajuste +0 min)
-sonymovies       srv / SONY (ajuste +0 min)
-studiouniversal  srv / STULA (ajuste +0 min)
+sonymovies       sin guía
+studiouniversal  sin guía
 hbo              cl / Canal.HBO.(Chile).cl (ajuste +0 min)
 hbo2             cl / Canal.HBO.2.Latinoamérica.cl (ajuste +0 min)
-hboplus          srv / HBOPPA (ajuste +0 min)
+hboplus          cl / Canal.HBO.Plus.cl (ajuste +0 min)
 hbofamily        cl / Canal.HBO.Family.Latinoamérica.cl (ajuste +0 min)
 hbosignature     cl / Canal.HBO.Signature.Latinoamérica.cl (ajuste +0 min)
 hbopop           cl / Canal.HBO.Pop.cl (ajuste +0 min)
 hbomundi         cl / Canal.HBO.Mundi.cl (ajuste +0 min)
 hboxtreme        cl / Canal.HBO.Xtreme.cl (ajuste +0 min)
 discovery        cl / Canal.Discovery.Channel.(Chile).cl (ajuste +0 min)
-dhh              srv / DHEAL (ajuste +0 min)
+dhh              sin guía
 animalplanet     cl / Canal.Animal.Planet.(Chile).cl (ajuste +0 min)
 natgeo           cl / Canal.National.Geographic.(Chile).cl (ajuste +0 min)
 history          cl / Canal.History.(Chile).cl (ajuste +0 min)
@@ -53,7 +53,7 @@ nick             cl / Canal.Nickelodeon.(Chile).cl (ajuste +0 min)
 espn             cl / Canal.ESPN.(Chile).cl (ajuste +0 min)
 espn2            cl / Canal.ESPN.2.(Chile).cl (ajuste +0 min)
 espn3            cl / Canal.ESPN.3.(Chile).cl (ajuste +0 min)
-dsports          srv / SPOARHD (ajuste +0 min)
+dsports          dtv / DSPORTS.(ARG).dtvsp (ajuste +0 min)
 dsports2         dtv / DSPORTS.2.HD.dtvsp (ajuste +0 min)
 dsportsplus      dtv / DSPORTS.+.HD.dtvsp (ajuste +0 min)
 dazn1            es / DAZN.1.es (ajuste +0 min)
@@ -62,7 +62,7 @@ dazn3            es / DAZN.3.es (ajuste +0 min)
 dazn4            es / DAZN.4.es (ajuste +0 min)
 daznlaliga1      es / DAZN.LaLiga.es (ajuste +0 min)
 daznlaliga2      es / DAZN.LaLiga.2.es (ajuste +0 min)
-laligatv         srv / MOLIGA (ajuste +0 min)
-rmtv             srv / RMAD (ajuste +0 min)
+laligatv         es / M+.LALIGA.TV.es (ajuste +0 min)
+rmtv             es / Real.Madrid.TV.es (ajuste +0 min)
 ligacampeones    es / Movistar.Liga.de.Campeones.es (ajuste +0 min)
 cuatro           es / Cuatro.es (ajuste +0 min)
