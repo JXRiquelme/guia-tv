@@ -8,6 +8,8 @@ jobs:
   revisar:
     runs-on: ubuntu-latest
     steps:
+      - name: Instalar ffmpeg
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg >/dev/null
       - name: Revisar
         env:
           SRC: ${{ secrets.SERVER_XMLTV_URL }}
@@ -19,16 +21,23 @@ jobs:
           def mask(s):
               s = s.replace(user, "USER").replace(pw, "PASS").replace(u.netloc, "SERVIDOR")
               return re.sub(r"[A-Za-z0-9_\-]{20,}", "TOKEN", s)
-          for out in ["ts", "m3u8"]:
-              try:
-                  t = urllib.request.urlopen(urllib.request.Request(f"{base}/get.php?username={user}&password={pw}&type=m3u_plus&output={out}", headers={"User-Agent":"VLC/3.0.20 LibVLC/3.0.20"}), timeout=60).read().decode("utf-8","replace")
-              except Exception as e:
-                  print(out, "error", type(e).__name__); continue
-              urls = [l.strip() for l in t.splitlines() if l.startswith("http")]
-              print(f"output={out}: {len(urls)} enlaces; ejemplos:")
-              for x in urls[:3]: print("   ", mask(x))
-              # 784744 (Studio Universal op1) / HBO Pop
-              for x in urls[:1]:
-                  r = subprocess.run(["ffprobe","-v","error","-user_agent","VLC/3.0.20 LibVLC/3.0.20","-show_entries","stream=codec_name,width,height,field_order,r_frame_rate","-of","csv=p=0",x],capture_output=True,text=True,timeout=60)
-                  print("    responde:", (r.stdout.strip().replace("\n"," | ") or mask(r.stderr.strip())[:200]))
+          t = urllib.request.urlopen(urllib.request.Request(f"{base}/get.php?username={user}&password={pw}&type=m3u_plus&output=ts", headers={"User-Agent":"VLC/3.0.20 LibVLC/3.0.20"}), timeout=90).read().decode("utf-8","replace")
+          lines = t.splitlines(); play = {}
+          for i,l in enumerate(lines):
+              if l.startswith("#EXTINF") and i+1 < len(lines):
+                  m = re.search(r'xui-id="(\d+)"', l)
+                  if m: play[m.group(1)] = lines[i+1].strip()
+          def probe(name, url):
+              r = subprocess.run(["ffprobe","-v","error","-user_agent","VLC/3.0.20 LibVLC/3.0.20","-show_entries","stream=codec_name,width,height,field_order,r_frame_rate","-of","csv=p=0",url],capture_output=True,text=True,timeout=60)
+              info = r.stdout.strip().replace("\n"," | ") or ("ERROR " + mask(r.stderr.strip())[:160])
+              # 30 s de lectura: cuántos segundos de video llegan y con qué ritmo
+              r2 = subprocess.run(["ffmpeg","-hide_banner","-nostats","-user_agent","VLC/3.0.20 LibVLC/3.0.20","-i",url,"-t","30","-map","0:v:0","-c","copy","-f","null","-","-benchmark"],capture_output=True,text=True,timeout=120)
+              bench = [x for x in r2.stderr.splitlines() if "bench:" in x or "speed=" in x][-2:]
+              print(f"  {name}: {info}")
+              for b in bench: print("     ", mask(b.strip())[:200])
+          for sid in ["784739","784738","13538","784784"]:
+              print("== canal", sid)
+              probe("/live/", f"{base}/live/{user}/{pw}/{sid}.ts")
+              if sid in play: probe("/play/", play[sid])
+              else: print("  /play/: no está en la lista")
           PY
