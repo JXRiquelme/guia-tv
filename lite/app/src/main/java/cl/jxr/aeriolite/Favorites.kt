@@ -143,6 +143,8 @@ class GuideEngine(private val dir: File) {
 
     /** A source failed last time: try again (every 10 minutes) instead of waiting hours. */
     @Volatile private var retryAt = 0L
+    /** TV boxes: reading the files is heavy, so failed sources are retried less often. */
+    var retryEveryMs = 10 * 60_000L
     val needsRetry get() = retryAt in 1..System.currentTimeMillis()
 
     /** Small record of what happened with each source (no addresses or passwords). */
@@ -225,7 +227,7 @@ class GuideEngine(private val dir: File) {
         val map = assemble()
         log("guía lista: ${map.size} de ${doc.channels.size} canales")
         lastRefresh = System.currentTimeMillis()
-        retryAt = if (failed) System.currentTimeMillis() + 10 * 60_000L else 0L
+        retryAt = if (failed) System.currentTimeMillis() + retryEveryMs else 0L
         return map
     }
 

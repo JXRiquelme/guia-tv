@@ -580,9 +580,14 @@ class MainActivity : Activity() {
             }
             // its own thread: downloading big guides must not delay opening channels (io is shared)
             Thread {
-                android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_BACKGROUND)
-                val map = try { guideEngine.build(doc, acc, forceDownload) { show(it) } } catch (e: Throwable) { emptyMap() }
-                try { if (map.isNotEmpty()) cloud.setGuide(guideEngine.summary(map)) } catch (_: Throwable) { }
+                android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_LOWEST)
+                // TV: reading the big guide files takes the whole processor of a TV box for minutes
+                // (the picture stutters meanwhile), so it uses the guide the phone or Mac already built
+                val fromCloud = if (isTv && !forceDownload) try { cloudGuide() } catch (_: Throwable) { null } else null
+                val map = fromCloud
+                    ?: try { guideEngine.build(doc, acc, forceDownload) { show(it) } } catch (e: Throwable) { emptyMap() }
+                if (fromCloud != null) guideEngine.lastRefresh = System.currentTimeMillis()
+                else try { if (map.isNotEmpty()) cloud.setGuide(guideEngine.summary(map)) } catch (_: Throwable) { }
                 main.post {
                     // complete: what the channels say now (offsets, sources) replaces the old guide
                     if (map.isNotEmpty()) guide = map
@@ -1792,6 +1797,7 @@ class MainActivity : Activity() {
         if (lastByteAt > 0) lines.add("Últimos datos hace ${(SystemClock.elapsedRealtime() - lastByteAt) / 1000} s")
         lines.add("Solicitudes ${Diag.requests} (última ${secs(Diag.lastRequestMs)})  ·  Cortes ${Diag.rebuffers}  ·  Errores ${Diag.errors}")
         if (Diag.lastError.isNotEmpty()) lines.add("Último error: ${Diag.lastError}")
+        if (guideBuilding) lines.add("Actualizando la guía en segundo plano…")
         lines.add("Video ${v?.sampleMimeType?.substringAfter('/') ?: "—"} (${short(Diag.videoDecoder).ifEmpty { "—" }})  ·  " +
             "Audio ${a?.sampleMimeType?.substringAfter('/') ?: "—"} (${short(Diag.audioDecoder).ifEmpty { "—" }})")
         if (Diag.dropped > 0) lines.add("Cuadros perdidos ${Diag.dropped}")
@@ -2486,7 +2492,7 @@ class MainActivity : Activity() {
     // starts with the default list. Android TV keeps its M3U list for now.
 
     private var favDoc: FavDoc? = null
-    private val guideEngine by lazy { GuideEngine(filesDir) }
+    private val guideEngine by lazy { GuideEngine(filesDir).apply { if (isTv) retryEveryMs = 60 * 60_000L } }
     @Volatile private var guideBuilding = false
     private var guideAgain = false
     private var onboardingPending = false
@@ -2583,7 +2589,11 @@ class MainActivity : Activity() {
         val acc = xtream() ?: return
         val guideChanged = favDoc?.let { old -> old.channels.map { it.key to it.epg } != doc.channels.map { it.key to it.epg } } ?: false
         favDoc = doc
-        if (guideChanged) main.post { refreshGuide(false) }
+        if (guideChanged) {
+            main.post { refreshGuide(false) }
+            // TV takes the guide from the phone/Mac: give it time to rebuild and upload it
+            if (isTv) { main.postDelayed({ refreshGuide(false) }, 90_000); main.postDelayed({ refreshGuide(false) }, 300_000) }
+        }
         val extra = channels.filter { it.extra }
         val list = Favorites.channels(doc, acc)
         val playing = channels.getOrNull(current)
@@ -2596,6 +2606,28 @@ class MainActivity : Activity() {
         }
         updateFavButton()
     }
+
+    /** The guide uploaded by another device, if it is recent (built less than 20 h ago and still covering the next hours). */
+    private fun cloudGuide(): Map<String, List<Program>>? {
+        val g = cloud.fetchGuide() ?: return null
+        val made = g.optLong("made") * 1000
+        val now = System.currentTimeMillis()
+        if (made <= 0 || now - made > 20 * 3600_000L) return null
+        val chs = g.optJSONObject("channels") ?: return null
+        val map = HashMap<String, List<Program>>()
+        chs.keys().forEach { k ->
+            val a = chs.optJSONArray(k) ?: return@forEach
+            val list = (0 until a.length()).mapNotNull { i ->
+                val p = a.optJSONArray(i) ?: return@mapNotNull null
+                Program(p.optLong(0) * 1000, p.optLong(1) * 1000, p.optString(2), "")
+            }
+            if (list.isNotEmpty()) map[k] = list
+        }
+        if (map.isEmpty() || map.values.none { l -> l.any { it.stop > now + 3 * 3600_000L } }) return null
+        cloudGuideUsed = true
+        return map
+    }
+    @Volatile private var cloudGuideUsed = false
 
     private fun updateFavorites(change: (List<Favorite>) -> List<Favorite>) {
         val doc = favDoc ?: return

@@ -160,6 +160,19 @@ class Cloud(private val prefs: SharedPreferences, private val onRemoteApplied: (
         }
     }
 
+    /**
+     * The guide another device (phone, Mac) already built and uploaded: {made, channels: {key: [[start s, stop s, title]…]}}.
+     * Run off the main thread. Null when there is none (or no account / older table).
+     */
+    fun fetchGuide(): JSONObject? {
+        if (!signedIn || !configured) return null
+        return try {
+            if (extrasOk == null) fetch()
+            if (extrasOk != true) return null
+            JSONArray(get("/rest/v1/user_data?select=guide")).optJSONObject(0)?.optJSONObject("guide")
+        } catch (e: Exception) { null }
+    }
+
     private fun markDirty() {
         dirty = true
         prefs.edit().putBoolean("cloud_dirty", true).apply()
