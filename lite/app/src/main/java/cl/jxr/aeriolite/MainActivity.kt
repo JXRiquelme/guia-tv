@@ -703,7 +703,10 @@ class MainActivity : Activity() {
             .setEnableDecoderFallback(true)
             .setMediaCodecSelector(codecSelector)
         val p = ExoPlayer.Builder(this, renderers)
-            .setMediaSourceFactory(DefaultMediaSourceFactory(http, FastSeekExtractors(extractors)).setLoadErrorHandlingPolicy(retries))
+            .setMediaSourceFactory(DefaultMediaSourceFactory(
+                // live channels: when the server closes the stream it is asked for again without a stop
+                androidx.media3.datasource.DataSource.Factory { LiveDataSource(http.createDataSource()) { vod == null } },
+                FastSeekExtractors(extractors)).setLoadErrorHandlingPolicy(retries))
             .setLoadControl(load)
             .build()
         // phones: smooth out the combs of interlaced (1080i) channels; the TV player is untouched
@@ -1746,7 +1749,7 @@ class MainActivity : Activity() {
         fun reset() {
             openAt = SystemClock.elapsedRealtime(); firstFrameMs = -1; redirectMs = -1
             requests = 0; errors = 0; lastError = ""; lastRequestMs = -1; bytes = 0
-            rebuffers = 0; dropped = 0; wasReady = false
+            rebuffers = 0; dropped = 0; wasReady = false; LiveDataSource.reconnects = 0
         }
     }
 
@@ -1803,7 +1806,7 @@ class MainActivity : Activity() {
         if (vod != null) lines.add("Primer cuadro ${secs(Diag.firstFrameMs)}")
         lines.add("Velocidad ${mbps(Diag.bandwidth)}  ·  Video ${mbps(rate)}  ·  Buffer ${p.totalBufferedDuration / 1000} s")
         if (lastByteAt > 0) lines.add("Últimos datos hace ${(SystemClock.elapsedRealtime() - lastByteAt) / 1000} s")
-        lines.add("Solicitudes ${Diag.requests} (última ${secs(Diag.lastRequestMs)})  ·  Cortes ${Diag.rebuffers}  ·  Errores ${Diag.errors}")
+        lines.add("Solicitudes ${Diag.requests} (última ${secs(Diag.lastRequestMs)})  ·  Reconexiones ${LiveDataSource.reconnects}  ·  Cortes ${Diag.rebuffers}  ·  Errores ${Diag.errors}")
         if (Diag.lastError.isNotEmpty()) lines.add("Último error: ${Diag.lastError}")
         if (guideBuilding) lines.add("Actualizando la guía en segundo plano…")
         lines.add("Video ${v?.sampleMimeType?.substringAfter('/') ?: "—"} (${short(Diag.videoDecoder).ifEmpty { "—" }})  ·  " +
