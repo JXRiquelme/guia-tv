@@ -1,0 +1,34 @@
+name: Formato de enlaces del proveedor
+
+# Muestra solo la FORMA de los enlaces que entrega el proveedor (sin usuario, contraseña ni tokens)
+# y si responden, para comparar /live/ con los enlaces de la lista m3u.
+on: workflow_dispatch
+
+jobs:
+  revisar:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Revisar
+        env:
+          SRC: ${{ secrets.SERVER_XMLTV_URL }}
+        run: |
+          python3 - <<'PY'
+          import os, re, urllib.parse, urllib.request, subprocess
+          u = urllib.parse.urlparse(os.environ["SRC"]); q = dict(urllib.parse.parse_qsl(u.query))
+          base = f"{u.scheme}://{u.netloc}"; user, pw = q["username"], q["password"]
+          def mask(s):
+              s = s.replace(user, "USER").replace(pw, "PASS").replace(u.netloc, "SERVIDOR")
+              return re.sub(r"[A-Za-z0-9_\-]{20,}", "TOKEN", s)
+          for out in ["ts", "m3u8"]:
+              try:
+                  t = urllib.request.urlopen(urllib.request.Request(f"{base}/get.php?username={user}&password={pw}&type=m3u_plus&output={out}", headers={"User-Agent":"VLC/3.0.20 LibVLC/3.0.20"}), timeout=60).read().decode("utf-8","replace")
+              except Exception as e:
+                  print(out, "error", type(e).__name__); continue
+              urls = [l.strip() for l in t.splitlines() if l.startswith("http")]
+              print(f"output={out}: {len(urls)} enlaces; ejemplos:")
+              for x in urls[:3]: print("   ", mask(x))
+              # 784744 (Studio Universal op1) / HBO Pop
+              for x in urls[:1]:
+                  r = subprocess.run(["ffprobe","-v","error","-user_agent","VLC/3.0.20 LibVLC/3.0.20","-show_entries","stream=codec_name,width,height,field_order,r_frame_rate","-of","csv=p=0",x],capture_output=True,text=True,timeout=60)
+                  print("    responde:", (r.stdout.strip().replace("\n"," | ") or mask(r.stderr.strip())[:200]))
+          PY
