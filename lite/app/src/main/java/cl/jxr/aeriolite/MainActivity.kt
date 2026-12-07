@@ -3947,20 +3947,24 @@ class MainActivity : Activity() {
                 ch.extra && favDoc != null -> listOf("Agregar a mis canales…")
                 else -> emptyList()
             }
-            val first = ch.options.size
-            val labels = ch.options.map { it.label } + extras +
-                ("Reproducción: ${codecModeNames[codecModeOf(ch)]}" + if (ownCodecMode(ch) == null) " (general)" else "") +
-                "Diagnóstico en pantalla: ${if (statsOn) "Activado" else "Desactivado"}"
-            showPicker(ch.name, labels, altIndex(ch)) { pick ->
+            // playback mode and diagnostics first, so they are always on screen; then the signals
+            val top = listOf(
+                "Códec de este canal: ${codecModeNames[codecModeOf(ch)]}" + if (ownCodecMode(ch) == null) " (general)" else "",
+                "Diagnóstico en pantalla: ${if (statsOn) "Activado" else "Desactivado"}",
+            )
+            val first = top.size
+            val labels = top + ch.options.map { it.label } + extras
+            showPicker(ch.name, labels, first + altIndex(ch)) { pick ->
+                val opt = pick - first
                 when {
-                    pick == labels.size - 1 -> toggleStats()
-                    pick == labels.size - 2 -> main.post { chooseCodecMode(ch) }
-                    pick >= first -> when (labels[pick]) {
+                    pick == 0 -> main.post { chooseCodecMode(ch) }
+                    pick == 1 -> toggleStats()
+                    opt >= ch.options.size -> when (labels[pick]) {
                         "Editar canal…" -> main.post { openChannelEditor(fav!!.key) }
                         else -> main.post { toggleFavoriteCurrent() }
                     }
-                    pick != altIndex(ch) -> {
-                        prefs.edit().putInt("alt_" + ch.name, pick).apply()
+                    opt != altIndex(ch) -> {
+                        prefs.edit().putInt("alt_" + ch.name, opt).apply()
                         player?.stop()
                         shutter.visibility = View.VISIBLE
                         play(current)
@@ -4109,7 +4113,7 @@ class MainActivity : Activity() {
         // While a movie plays, open in the upper half so the control bar stays visible.
         val h = root.height.takeIf { it > 0 } ?: resources.displayMetrics.heightPixels
         val rowH = dp(46)
-        val maxList = if (vod != null) (h * 0.5f).toInt() - dp(90) else (h * 0.7f).toInt() - dp(90)
+        val maxList = if (vod != null) (h * 0.5f).toInt() - dp(90) else (h * (if (isTv) 0.85f else 0.7f)).toInt() - dp(90)
         val listH = if (isTv) options.size * (rowH + 1) else {
             // rows can take more than one line: measure them at the menu's width
             val screenW = root.width.takeIf { it > 0 } ?: resources.displayMetrics.widthPixels
