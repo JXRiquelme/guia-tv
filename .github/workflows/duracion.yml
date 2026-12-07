@@ -1,0 +1,57 @@
+name: Duración de la conexión (/live/ vs /play/)
+
+# Lee un canal varios minutos por cada tipo de enlace y anota cada vez que el servidor corta la conexión.
+# Solo imprime tiempos y bytes (nunca direcciones ni credenciales).
+on:
+  workflow_dispatch:
+    inputs:
+      canal:
+        description: "Número de canal del proveedor"
+        default: "13538"
+      segundos:
+        description: "Segundos por tipo de enlace"
+        default: "420"
+
+jobs:
+  medir:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Medir
+        env:
+          SRC: ${{ secrets.SERVER_XMLTV_URL }}
+          SID: ${{ inputs.canal }}
+          SEG: ${{ inputs.segundos }}
+        run: |
+          python3 - <<'PY'
+          import os, re, time, urllib.parse, urllib.request
+          u = urllib.parse.urlparse(os.environ["SRC"]); q = dict(urllib.parse.parse_qsl(u.query))
+          base = f"{u.scheme}://{u.netloc}"; user, pw = q["username"], q["password"]
+          sid, seg = os.environ["SID"], int(os.environ["SEG"])
+          UA = {"User-Agent": "VLC/3.0.20 LibVLC/3.0.20"}
+          t = urllib.request.urlopen(urllib.request.Request(f"{base}/get.php?username={user}&password={pw}&type=m3u_plus&output=ts", headers=UA), timeout=120).read().decode("utf-8","replace")
+          lines = t.splitlines(); play = None
+          for i,l in enumerate(lines):
+              if l.startswith("#EXTINF") and f'xui-id="{sid}"' in l: play = lines[i+1].strip()
+          del t, lines
+          def run(name, url):
+              print(f"== {name}", flush=True)
+              start = time.time(); total = 0; conns = 0
+              while time.time() - start < seg:
+                  conns += 1; t0 = time.time(); got = 0; why = "fin"
+                  try:
+                      r = urllib.request.urlopen(urllib.request.Request(url, headers=UA), timeout=20)
+                      while time.time() - start < seg:
+                          b = r.read(65536)
+                          if not b: why = "el servidor cerró"; break
+                          got += len(b)
+                  except Exception as e:
+                      why = type(e).__name__
+                  total += got
+                  print(f"  conexión {conns}: {time.time()-t0:6.1f} s, {got/1e6:7.1f} MB, termina: {why}", flush=True)
+                  time.sleep(1)
+              print(f"  total {total*8/1e6/seg:.2f} Mbps promedio, {conns} conexiones", flush=True)
+          run("/live/", f"{base}/live/{user}/{pw}/{sid}.ts")
+          time.sleep(5)
+          if play: run("/play/", play)
+          else: print("/play/: no está en la lista")
+          PY
