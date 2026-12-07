@@ -819,6 +819,14 @@ class MainActivity : Activity() {
             main.postDelayed({ try { old.release() } catch (_: Exception) {} }, 2500)
         }
         if (!isTv) shutter.visibility = View.VISIBLE
+        // TV: a channel with another playback mode gets a brand-new player, so no decoder of the
+        // previous mode stays behind (that could leave every following channel without picture)
+        val mode = codecModeOf(ch)
+        if (isTv && mode != playerCodecMode) player?.let { old ->
+            player = null
+            try { old.stop(); old.clearVideoSurface(); old.release() } catch (_: Exception) { }
+        }
+        playerCodecMode = mode
         val p = ensurePlayer()
         // TV: stop before the next channel, so its video starts on a fresh decoder. Switching
         // straight from one channel to the next sometimes left the old picture frozen (or black)
@@ -3919,6 +3927,8 @@ class MainActivity : Activity() {
      * Read when a channel starts (the TV stops between channels, so decoders are chosen again).
      */
     @Volatile private var codecMode = 0
+    /** Mode the current player was opened with (TV). */
+    private var playerCodecMode = 0
     private val codecModeNames = listOf("Normal", "Audio alternativo", "Video alternativo", "Audio y video alternativos")
     /** The channel's own mode if it has one, otherwise the general one (Configuración). */
     private fun codecModeOf(ch: Channel) = if (!isTv) 0 else
@@ -3931,7 +3941,11 @@ class MainActivity : Activity() {
         when {
             mode == 0 -> list
             mime.startsWith("audio/") && (mode and 1) != 0 -> emptyList()          // FFmpeg plays the sound
-            mime.startsWith("video/") && (mode and 2) != 0 && list.size > 1 -> list.drop(1) + list.first()
+            // another hardware decoder only: a software one can't keep up on a TV box and freezes the app
+            mime.startsWith("video/") && (mode and 2) != 0 -> {
+                val hw = list.filter { it.hardwareAccelerated }
+                if (hw.size > 1) listOf(hw[1]) + list.filter { it !== hw[1] } else list
+            }
             else -> list
         }
     }
