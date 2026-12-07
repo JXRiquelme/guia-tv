@@ -20,8 +20,8 @@ android {
         applicationId = "cl.jxr.aeriolite"
         minSdk = 21
         targetSdk = 35
-        versionCode = 104
-        versionName = "2.14"
+        versionCode = 105
+        versionName = "2.15"
         // ARM only (phones and Android TV boxes): keeps the FFmpeg part small
         ndk { abiFilters += listOf("armeabi-v7a", "arm64-v8a") }
         buildConfigField("String", "SUPABASE_URL", cloudValue("supabase_url"))

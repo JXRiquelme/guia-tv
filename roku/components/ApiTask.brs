@@ -21,6 +21,15 @@ sub fetchData()
     else if kind = "logos" then
         saveLogos()
         return
+    else if kind = "cloud" then
+        loadCloud()
+        return
+    else if kind = "linkreq" then
+        linkRequest()
+        return
+    else if kind = "linkcheck" then
+        linkCheck()
+        return
     end if
     url = base
     if kind = "vodcats" then url = base + "&action=get_vod_categories"
@@ -538,4 +547,163 @@ sub saveLogos()
     root = CreateObject("roSGNode", "ContentNode")
     root.addFields({ logos: map })
     m.top.result = root
+end sub
+
+' ------------------------------------------------------------------ "Mis canales" of the Google account
+' The phone (or Mac) keeps the account's channels, server login and an already-built guide in the
+' cloud. The Roku reads them with a key it got when it was linked from the phone (no Google sign-in
+' on the TV). Public address and key: the database only answers to a linked key.
+
+function cloudUrl() as string
+    return "https://wojgakvfcxeuywcwsktw.supabase.co"
+end function
+
+function cloudApiKey() as string
+    return "sb_publishable_qiJFYfj_9JnfqBSa-VGuEA_eS4XkL0b"
+end function
+
+' POST to a cloud function; { value } on success ({ empty } when it answered nothing), invalid if it failed
+function rpc(name as string, body as object) as dynamic
+    for attempt = 1 to 2
+        xfer = CreateObject("roUrlTransfer")
+        port = CreateObject("roMessagePort")
+        xfer.SetMessagePort(port)
+        xfer.SetUrl(cloudUrl() + "/rest/v1/rpc/" + name)
+        xfer.SetCertificatesFile("common:/certs/ca-bundle.crt")
+        xfer.InitClientCertificates()
+        xfer.AddHeader("apikey", cloudApiKey())
+        xfer.AddHeader("Content-Type", "application/json")
+        xfer.EnableEncodings(true)
+        xfer.RetainBodyOnError(true)
+        if xfer.AsyncPostFromString(FormatJson(body)) then
+            msg = Wait(30000, port)
+            if type(msg) = "roUrlEvent" then
+                code = msg.GetResponseCode()
+                if code >= 200 and code < 300 then
+                    s = msg.GetString()
+                    if s = "" or s = "null" then return { empty: true }
+                    return { value: ParseJson(s) }
+                end if
+                if code >= 400 and code < 500 then return { failed: code, body: msg.GetString() }
+            else
+                xfer.AsyncCancel()
+            end if
+        end if
+    end for
+    return invalid
+end function
+
+' param = key (may be empty). Channels from the account's "Mis canales", or the default list
+' (same as the other apps) when there is none; plus the server login and the guide if the account has them.
+sub loadCloud()
+    key = m.top.param
+    linked = false
+    xt = invalid
+    guide = invalid
+    fav = invalid
+    if key <> "" then
+        r = rpc("roku_data", { p_key: key })
+        if r = invalid then
+            m.top.error = "No se pudo conectar con tu cuenta."
+            return
+        end if
+        if r.failed <> invalid then
+            m.top.error = "Tu cuenta aún no está preparada para el Roku (falta un paso en la nube)."
+            return
+        end if
+        d = r.value
+        if type(d) = "roAssociativeArray" then
+            linked = true
+            if type(d.xtream) = "roAssociativeArray" then xt = d.xtream
+            if type(d.guide) = "roAssociativeArray" then guide = d.guide
+            if type(d.favorites) = "roAssociativeArray" then fav = d.favorites
+        end if
+    end if
+    server = m.top.server
+    user = m.top.user
+    pass = m.top.pass
+    if xt <> invalid and toStr(xt.base) <> "" then
+        server = toStr(xt.base)
+        user = toStr(xt.user)
+        pass = toStr(xt.pass)
+    end if
+    if Right(server, 1) = "/" then server = Left(server, Len(server) - 1)
+    template = false
+    if fav = invalid or type(fav.channels) <> "roArray" then
+        body = fetch("https://raw.githubusercontent.com/JXRiquelme/guia-tv/main/favoritos.json")
+        if body <> invalid then fav = ParseJson(body)
+        template = true
+    end if
+    root = CreateObject("roSGNode", "ContentNode")
+    sig = ""
+    if type(fav) = "roAssociativeArray" and type(fav.channels) = "roArray" and server <> "" then
+        number = 0
+        for each c in fav.channels
+            opts = []
+            if type(c.options) = "roArray" then
+                for each o in c.options
+                    sid = toStr(o.stream)
+                    if sid <> "" then
+                        label = toStr(o.label)
+                        if label = "" then label = "Opción " + (opts.Count() + 1).ToStr()
+                        opts.push({ label: label, url: server + "/live/" + user + "/" + pass + "/" + sid + ".ts" })
+                        sig = sig + sid + ","
+                    end if
+                end for
+            end if
+            if opts.Count() > 0 then
+                k = toStr(c.key)
+                if k = "" then k = toStr(c.tvgId)
+                number = number + 1
+                n = root.createChild("ContentNode")
+                n.title = toStr(c.name)
+                n.hdPosterUrl = fallbackLogo(n.title, toStr(c.logo))
+                n.shortDescriptionLine2 = number.ToStr()
+                n.addFields({ tvg: k, options: opts, num: number })
+                sig = sig + k + "|" + n.title + ";"
+            end if
+        end for
+    end if
+    out = CreateObject("roSGNode", "ContentNode")
+    g = {}
+    made = 0
+    if guide <> invalid and type(guide.channels) = "roAssociativeArray" then
+        g = guide.channels
+        made = guide.made
+        if made = invalid then made = 0
+    end if
+    x = {}
+    if xt <> invalid then x = { server: server, user: user, pass: pass }
+    out.addFields({ channels: root, linked: linked, xtream: x, guide: g, guideMade: made, template: template, sig: sig })
+    m.top.result = out
+end sub
+
+' Universal+ channels: the same square tiles as the other apps
+function fallbackLogo(name as string, logo as string) as string
+    n = LCase(name)
+    for each k in ["premiere", "cinema", "comedy", "crime", "reality"]
+        if Instr(1, n, "universal " + k) > 0 then return "https://raw.githubusercontent.com/JXRiquelme/guia-tv/main/logos/universal-" + k + ".png"
+    end for
+    return logo
+end function
+
+' param = "CODE|KEY": the Roku asks to be linked; the phone confirms the code
+sub linkRequest()
+    parts = m.top.param.Split("|")
+    r = rpc("roku_request", { p_code: parts[0], p_key: parts[1] })
+    out = CreateObject("roSGNode", "ContentNode")
+    ok = (r <> invalid and r.failed = invalid)
+    msg = ""
+    if r = invalid then msg = "No se pudo conectar con la nube. Revisa el internet del Roku."
+    if r <> invalid and r.failed <> invalid then msg = "La nube aún no tiene la función para vincular el Roku (falta pegar las líneas en Supabase)."
+    out.addFields({ ok: ok, msg: msg })
+    m.top.result = out
+end sub
+
+' param = key: already linked?
+sub linkCheck()
+    r = rpc("roku_data", { p_key: m.top.param })
+    out = CreateObject("roSGNode", "ContentNode")
+    out.addFields({ linked: (r <> invalid and r.value <> invalid and type(r.value) = "roAssociativeArray") })
+    m.top.result = out
 end sub

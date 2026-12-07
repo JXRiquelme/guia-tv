@@ -72,6 +72,14 @@ sub init()
     m.user = readReg("user")
     m.pass = readReg("pass")
     m.list = readReg("list")
+    ' linked from the phone: "Mis canales", the server login and the guide come from the Google account
+    m.cloudKey = readReg("cloudKey")
+    m.cloudGuide = invalid
+    m.ghGuide = invalid
+    m.ghAsked = false
+    m.cloudSig = ""
+    m.cloudQuiet = false
+    m.linkKey = ""
     if m.server = "" or m.user = "" or m.pass = "" or m.list = "" then loadDefaults()
     ' the app always opens on TV, Canal 13, full screen
     m.mode = "live"
@@ -110,8 +118,13 @@ sub init()
     m.prepTimer = m.top.findNode("prepTimer")
     m.prepTimer.observeField("fire", "onPrepTimer")
     m.clock = CreateObject("roTimespan")
+    m.cloudTimer = m.top.findNode("cloudTimer")
+    m.cloudTimer.observeField("fire", "onCloudTimer")
+    m.linkTimer = m.top.findNode("linkTimer")
+    m.linkTimer.observeField("fire", "onLinkTimer")
+    if m.cloudKey <> "" then m.cloudTimer.control = "start"
 
-    if m.server <> "" and m.user <> "" and m.pass <> "" then
+    if (m.server <> "" and m.user <> "" and m.pass <> "") or m.cloudKey <> "" then
         showHome()
     else
         showLogin("")
@@ -152,7 +165,7 @@ sub refreshLoginList()
     if m.pass <> "" then pwd = String(Len(m.pass), "*")
     lst = m.list
     if lst = "" then lst = "(toca para escribir)"
-    for each t in ["Servidor:  " + srv, "Usuario:  " + usr, "Contraseña:  " + pwd, "Lista de canales:  " + lst, "Conectar"]
+    for each t in ["Vincular con tu cuenta de Google (desde el teléfono)", "Servidor:  " + srv, "Usuario:  " + usr, "Contraseña:  " + pwd, "Lista de canales (opcional):  " + lst, "Conectar"]
         n = root.createChild("ContentNode")
         n.title = t
     end for
@@ -163,6 +176,11 @@ end sub
 
 sub onLoginSelected()
     i = m.loginList.itemSelected
+    if i = 0 then
+        startLink()
+        return
+    end if
+    i = i - 1
     if i = 0 then
         value = m.server
         if value = "" then value = "http://"
@@ -611,7 +629,10 @@ sub showLive()
     m.guide.visible = true
     m.gridStatus.text = ""
     m.guideTimer.control = "start"
-    if m.guide2 = invalid then runTask("guide", "", "onGuide")
+    if not m.ghAsked then
+        m.ghAsked = true
+        runTask("guide", "", "onGuide")
+    end if
     if m.channelsNode <> invalid then
         fillGuide()
         if m.liveIndex = invalid then m.liveIndex = lastChannel()
@@ -620,6 +641,14 @@ sub showLive()
         setPip()
         playChannel(m.liveIndex)
         if m.liveFull then m.keys.setFocus(true) else if not m.tabsFocused then m.guideList.setFocus(true)
+        return
+    end if
+    ' linked to the account, or no list address: "Mis canales" (or the default list) with the server login
+    if m.cloudKey <> "" or m.list = "" then
+        m.gridStatus.text = "Cargando canales..."
+        m.keys.setFocus(true)
+        m.cloudQuiet = false
+        runTask("cloud", m.cloudKey, "onCloud")
         return
     end if
     src = m.list
@@ -647,7 +676,11 @@ sub onM3u(ev as object)
         return
     end if
     if t.result = invalid then return
-    m.channelsNode = t.result
+    useChannels(t.result)
+end sub
+
+sub useChannels(node as object)
+    m.channelsNode = node
     m.sideList.content = m.channelsNode
     urls = []
     for i = 0 to m.channelsNode.getChildCount() - 1
@@ -699,8 +732,212 @@ end function
 sub onGuide(ev as object)
     t = ev.getRoSGNode()
     if ev.getField() = "error" or t.result = invalid then return
-    m.guide2 = t.result.guide
+    m.ghGuide = t.result.guide
+    mergeGuides()
+end sub
+
+' the account's guide (built by the phone or Mac, with their time corrections) goes over the one
+' of the automatic GitHub service, if there is one
+sub mergeGuides()
+    g = {}
+    if type(m.ghGuide) = "roAssociativeArray" then
+        for each k in m.ghGuide
+            g[k] = m.ghGuide[k]
+        end for
+    end if
+    if type(m.cloudGuide) = "roAssociativeArray" then
+        for each k in m.cloudGuide
+            g[k] = m.cloudGuide[k]
+        end for
+    end if
+    m.guide2 = g
+    m.guideFilled = false
     refreshNow()
+end sub
+
+' ------------------------------------------------------------------ Google account (linked from the phone)
+
+sub onCloud(ev as object)
+    t = ev.getRoSGNode()
+    quiet = m.cloudQuiet
+    m.cloudQuiet = false
+    if ev.getField() = "error" then
+        if quiet then return
+        ' no answer from the cloud: the list address if there is one
+        if m.list <> "" then
+            runTask("m3u", m.list, "onM3u")
+        else if m.mode = "live" then
+            m.gridStatus.text = t.error
+        end if
+        return
+    end if
+    r = t.result
+    if r = invalid then return
+    x = r.xtream
+    if type(x) = "roAssociativeArray" and x.server <> invalid and x.server <> "" then
+        if m.server = "" or m.user = "" or m.pass = "" then
+            m.server = x.server
+            m.user = x.user
+            m.pass = x.pass
+            writeReg("server", m.server)
+            writeReg("user", m.user)
+            writeReg("pass", m.pass)
+        end if
+    end if
+    made = r.guideMade
+    now = CreateObject("roDateTime").AsSeconds()
+    if made <> invalid and made > 0 and now - made < 20 * 3600 then m.cloudGuide = r.guide else m.cloudGuide = invalid
+    if r.channels.getChildCount() = 0 then
+        if quiet then return
+        if m.list <> "" then
+            runTask("m3u", m.list, "onM3u")
+        else if m.mode = "live" then
+            m.gridStatus.text = "No se pudieron cargar los canales. Revisa servidor, usuario y contraseña (* > Cambiar servidor o usuario)."
+        end if
+        return
+    end if
+    changed = (r.sig <> m.cloudSig)
+    m.cloudSig = r.sig
+    if quiet and m.channelsNode <> invalid then
+        if changed then
+            ' channels changed on another device: same channel keeps playing (found by name)
+            playing = ""
+            if m.liveIndex <> invalid then
+                ch = m.channelsNode.getChild(m.liveIndex)
+                if ch <> invalid then playing = ch.title
+            end if
+            m.channelsNode = r.channels
+            m.sideList.content = m.channelsNode
+            for i = 0 to m.channelsNode.getChildCount() - 1
+                if m.channelsNode.getChild(i).title = playing then m.liveIndex = i
+            end for
+            if m.liveIndex <> invalid and m.liveIndex >= m.channelsNode.getChildCount() then m.liveIndex = 0
+            fillGuide()
+            sendLogos()
+        end if
+        mergeGuides()
+        return
+    end if
+    mergeGuides()
+    useChannels(r.channels)
+end sub
+
+sub sendLogos()
+    urls = []
+    for i = 0 to m.channelsNode.getChildCount() - 1
+        urls.push(m.channelsNode.getChild(i).hdPosterUrl)
+    end for
+    runTask("logos", FormatJson(urls), "onLogos")
+end sub
+
+' every 10 minutes: changes made on the phone or Mac (channels, guide)
+sub onCloudTimer()
+    if m.cloudKey = "" or m.channelsNode = invalid then return
+    m.cloudQuiet = true
+    runTask("cloud", m.cloudKey, "onCloud")
+end sub
+
+' The Roku shows a code; on the phone (TVOD > Configuración > Vincular un Roku) the code is typed and
+' this Roku gets read access to the account's channels, login and guide.
+sub startLink()
+    alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
+    code = ""
+    for i = 1 to 8
+        code = code + Mid(alphabet, Rnd(32), 1)
+    end for
+    key = CreateObject("roDeviceInfo").GetRandomUUID() + CreateObject("roDeviceInfo").GetRandomUUID()
+    key = key.Replace("-", "")
+    m.linkCode = code
+    m.linkKey = key
+    m.linkStarted = CreateObject("roDateTime").AsSeconds()
+    showToast("Preparando el código...")
+    runTask("linkreq", code + "|" + key, "onLinkReq")
+end sub
+
+sub onLinkReq(ev as object)
+    t = ev.getRoSGNode()
+    if ev.getField() = "error" or t.result = invalid then return
+    if not t.result.ok then
+        showLongToast(t.result.msg)
+        return
+    end if
+    hideToast()
+    shown = Left(m.linkCode, 4) + "-" + Mid(m.linkCode, 5)
+    dlg = CreateObject("roSGNode", "StandardMessageDialog")
+    lines = ["En tu teléfono abre TVOD > Configuración > «Vincular un Roku» y escribe este código:", "", shown, "", "Vale 15 minutos. Esta pantalla se cierra sola cuando quede vinculado."]
+    if dlg = invalid then
+        dlg = CreateObject("roSGNode", "Dialog")
+        dlg.message = lines.Join(Chr(10))
+    else
+        dlg.message = lines
+    end if
+    dlg.title = "Vincular con tu cuenta de Google"
+    dlg.buttons = ["Cancelar"]
+    dlg.observeField("buttonSelected", "onLinkCancel")
+    m.linkDlg = dlg
+    m.top.dialog = dlg
+    m.linkTimer.control = "start"
+end sub
+
+sub onLinkCancel()
+    m.linkTimer.control = "stop"
+    m.linkKey = ""
+    if m.linkDlg <> invalid then m.linkDlg.close = true
+    m.linkDlg = invalid
+    restoreFocus()
+end sub
+
+sub onLinkTimer()
+    if m.linkKey = "" then
+        m.linkTimer.control = "stop"
+        return
+    end if
+    if CreateObject("roDateTime").AsSeconds() - m.linkStarted > 15 * 60 then
+        onLinkCancel()
+        showLongToast("El código venció. Vuelve a elegir «Vincular con tu cuenta de Google».")
+        return
+    end if
+    runTask("linkcheck", m.linkKey, "onLinkCheck")
+end sub
+
+sub onLinkCheck(ev as object)
+    t = ev.getRoSGNode()
+    if ev.getField() = "error" or t.result = invalid or m.linkKey = "" then return
+    if t.param <> m.linkKey or not t.result.linked then return
+    m.linkTimer.control = "stop"
+    m.cloudKey = m.linkKey
+    m.linkKey = ""
+    writeReg("cloudKey", m.cloudKey)
+    if m.linkDlg <> invalid then m.linkDlg.close = true
+    m.linkDlg = invalid
+    showToast("Roku vinculado con tu cuenta")
+    m.cloudTimer.control = "start"
+    reloadChannels()
+end sub
+
+sub unlink()
+    m.cloudKey = ""
+    m.cloudGuide = invalid
+    m.cloudSig = ""
+    writeReg("cloudKey", "")
+    m.cloudTimer.control = "stop"
+    showToast("Roku desvinculado")
+    if m.server = "" or m.user = "" or m.pass = "" then
+        showLogin("")
+        return
+    end if
+    reloadChannels()
+end sub
+
+' channels again from their source (account, list or default list), staying on the same channel by name
+sub reloadChannels()
+    stopLive()
+    m.channelsNode = invalid
+    m.liveIndex = invalid
+    m.firstStart = true
+    m.mode = "live"
+    if m.login.visible then m.login.visible = false
+    showHome()
 end sub
 
 ' the channel watched last (found by name, so it survives changes in the list); Canal 13 the first time
@@ -1640,6 +1877,15 @@ sub showOptions()
     end if
     if m.mode = "series" then labels.push("Ver Películas") else labels.push("Ver Series")
     actions.push("switch")
+    if m.cloudKey = "" then
+        labels.push("Vincular con tu cuenta de Google")
+        actions.push("link")
+    else
+        labels.push("Actualizar mis canales")
+        actions.push("reload")
+        labels.push("Desvincular de la cuenta de Google")
+        actions.push("unlink")
+    end if
     labels.push("Cambiar servidor o usuario")
     actions.push("account")
     labels.push("Cancelar")
@@ -1687,6 +1933,15 @@ sub onMenuButton()
         return
     else if action = "account" then
         showLogin("")
+        return
+    else if action = "link" then
+        startLink()
+        return
+    else if action = "unlink" then
+        unlink()
+        return
+    else if action = "reload" then
+        reloadChannels()
         return
     else if action = "audio" then
         showAudioMenu()

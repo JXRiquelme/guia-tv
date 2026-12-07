@@ -8,9 +8,9 @@
     <Group id="login" visible="false">
       <Label translation="[160,130]" text="TVOD · Canales, películas y series" font="font:LargeBoldSystemFont" color="0xFFFFFFFF" />
       <Label translation="[160,210]" width="1560" wrap="true" font="font:SmallSystemFont" color="0xB0B8D0FF"
-             text="Ingresa los datos de tu servicio (servidor, usuario y contraseña) y el enlace de tu lista de canales." />
-      <LabelList id="loginList" translation="[160,320]" itemSize="[1500,76]" numRows="5" color="0xFFFFFFFF" focusedColor="0x0B1020FF" />
-      <Label id="loginStatus" translation="[160,760]" width="1560" wrap="true" font="font:MediumSystemFont" color="0xFFC857FF" />
+             text="Vincula el Roku con tu cuenta de Google desde la app TVOD del teléfono (trae tus canales, el servidor y la guía), o ingresa los datos de tu servicio." />
+      <LabelList id="loginList" translation="[160,320]" itemSize="[1500,76]" numRows="6" color="0xFFFFFFFF" focusedColor="0x0B1020FF" />
+      <Label id="loginStatus" translation="[160,810]" width="1560" wrap="true" font="font:MediumSystemFont" color="0xFFC857FF" />
     </Group>
 
     <!-- catalog -->
@@ -82,5 +82,7 @@
     <Timer id="guideTimer" duration="60" repeat="true" />
     <Timer id="previewTimer" duration="0.8" repeat="false" />
     <Timer id="prepTimer" duration="15" repeat="false" />
+    <Timer id="cloudTimer" duration="600" repeat="true" />
+    <Timer id="linkTimer" duration="4" repeat="true" />
   </children>
 </component>

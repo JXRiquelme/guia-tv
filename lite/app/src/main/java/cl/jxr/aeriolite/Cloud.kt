@@ -173,6 +173,26 @@ class Cloud(private val prefs: SharedPreferences, private val onRemoteApplied: (
         } catch (e: Exception) { null }
     }
 
+    /** Confirms the code shown by a Roku: it gets read access to this account's channels, login and guide. */
+    fun linkRoku(code: String, done: (String) -> Unit) {
+        if (!signedIn || !configured) { done("Primero inicia sesión con Google."); return }
+        io.execute {
+            val msg = try {
+                // make sure the cloud has this device's channels and login before the Roku reads them
+                record { pullOrPush() }
+                val r = post("/rest/v1/rpc/roku_confirm", JSONObject().put("p_code", code), null).trim()
+                if (r == "true") "Roku vinculado. En unos segundos aparecen tus canales en el Roku."
+                else "El código no es válido o ya venció. Pide uno nuevo en el Roku."
+            } catch (e: Exception) {
+                val t = e.message.orEmpty()
+                if (t.contains("roku_confirm") || t.contains("404") || t.contains("PGRST"))
+                    "Falta preparar la nube para el Roku (las líneas para Supabase)."
+                else "No se pudo vincular: $t"
+            }
+            done(msg)
+        }
+    }
+
     private fun markDirty() {
         dirty = true
         prefs.edit().putBoolean("cloud_dirty", true).apply()

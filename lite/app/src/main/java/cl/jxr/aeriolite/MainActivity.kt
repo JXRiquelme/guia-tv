@@ -2654,6 +2654,23 @@ class MainActivity : Activity() {
         applyFavorites(saved, startPlaying = false)
     }
 
+    /** The Roku shows a code; typing it here gives that Roku this account's channels, login and guide. */
+    private fun linkRoku() {
+        if (!cloud.signedIn) {
+            Toast.makeText(this, "Primero inicia sesión con Google (Configuración > Cuenta de Google).", Toast.LENGTH_LONG).show()
+            return
+        }
+        askText("Código que muestra el Roku", "", "Por ejemplo: K7P2-M9QX") { code ->
+            val clean = code.uppercase().filter { it.isLetterOrDigit() }
+            if (clean.length != 8) {
+                Toast.makeText(this, "El código tiene 8 letras y números.", Toast.LENGTH_LONG).show()
+                return@askText
+            }
+            cloud.markChanged()   // the Roku reads what is in the cloud: send this device's channels now
+            cloud.linkRoku(clean) { msg -> main.post { Toast.makeText(this, msg, Toast.LENGTH_LONG).show() } }
+        }
+    }
+
     private fun resetToDefault() {
         io.execute {
             val t = Favorites.fetchTemplate()
@@ -4080,6 +4097,7 @@ class MainActivity : Activity() {
             if (isTv) "Reproducción de todos los canales:  ${codecModeNames[prefs.getInt("codec_all", 0).coerceIn(0, 3)]}" else "Quitar rayas en movimiento (entrelazado):  ${deintNames[prefs.getInt("deint", 0)]}",
             "Editar este canal" + (channels.getOrNull(current)?.let { ":  ${it.name}" } ?: ""),
             "Volver a la lista predeterminada de canales",
+            "Vincular un Roku",
         ), -1) { pick ->
             when (pick) {
                 4 -> openGoogleAccount()
@@ -4106,6 +4124,7 @@ class MainActivity : Activity() {
                 8 -> showPicker("¿Volver a la lista predeterminada?\nTus canales se reemplazan por la lista inicial.", listOf("Volver a la lista predeterminada", "Cancelar"), -1) { c ->
                     if (c == 0) resetToDefault()
                 }
+                9 -> linkRoku()
             }
         }
     }
