@@ -698,7 +698,20 @@ class MainActivity : Activity() {
         // The device's own audio decoders go first (movies with 5.1 / AC-3 audio stalled at 0:00
         // when FFmpeg was preferred); FFmpeg only takes formats the device can't decode
         // (AC-3, E-AC-3, MP2… on phones without them), so those channels are not silent.
-        val renderers = DefaultRenderersFactory(this)
+        val smooth = isTv && playerCodecMode == 5
+        val renderers = object : DefaultRenderersFactory(this) {
+            override fun buildVideoRenderers(
+                context: android.content.Context, extensionRendererMode: Int,
+                mediaCodecSelector: androidx.media3.exoplayer.mediacodec.MediaCodecSelector, enableDecoderFallback: Boolean,
+                eventHandler: android.os.Handler, eventListener: androidx.media3.exoplayer.video.VideoRendererEventListener,
+                allowedVideoJoiningTimeMs: Long, out: java.util.ArrayList<androidx.media3.exoplayer.Renderer>,
+            ) {
+                if (smooth) out.add(SmoothVideoRenderer(context, codecAdapterFactory, mediaCodecSelector, allowedVideoJoiningTimeMs,
+                    enableDecoderFallback, eventHandler, eventListener))
+                else super.buildVideoRenderers(context, extensionRendererMode, mediaCodecSelector, enableDecoderFallback,
+                    eventHandler, eventListener, allowedVideoJoiningTimeMs, out)
+            }
+        }
             .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON)
             .setEnableDecoderFallback(true)
             .setMediaCodecSelector(codecSelector)
@@ -3956,7 +3969,7 @@ class MainActivity : Activity() {
     /** Mode the current player was opened with (TV). */
     private var playerCodecMode = 0
     private val codecModeNames = listOf("Normal", "Audio alternativo", "Video alternativo", "Audio y video alternativos",
-        "Túnel (sincronía por hardware)")
+        "Túnel (sincronía por hardware)", "Fluido (no saltar cuadros)")
     /** The channel's own mode if it has one, otherwise the general one (Configuración). */
     private fun codecModeOf(ch: Channel) = if (!isTv) 0 else
         prefs.getInt("codec_" + ch.name, -1).let { if (it in codecModeNames.indices) it else prefs.getInt("codec_all", 0).coerceIn(0, codecModeNames.size - 1) }
@@ -3964,7 +3977,7 @@ class MainActivity : Activity() {
 
     private val codecSelector = androidx.media3.exoplayer.mediacodec.MediaCodecSelector { mime, secure, tunneling ->
         val list = androidx.media3.exoplayer.mediacodec.MediaCodecUtil.getDecoderInfos(mime, secure, tunneling)
-        val mode = codecMode
+        val mode = if (codecMode > 3) 0 else codecMode   // Túnel / Fluido: the usual decoders
         when {
             mode == 0 -> list
             mime.startsWith("audio/") && (mode and 1) != 0 -> emptyList()          // FFmpeg plays the sound
