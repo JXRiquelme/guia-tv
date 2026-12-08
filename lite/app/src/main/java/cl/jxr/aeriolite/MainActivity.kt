@@ -711,6 +711,17 @@ class MainActivity : Activity() {
                 else super.buildVideoRenderers(context, extensionRendererMode, mediaCodecSelector, enableDecoderFallback,
                     eventHandler, eventListener, allowedVideoJoiningTimeMs, out)
             }
+            // TV: sound decoded by the app (MP2 channels) gets a larger buffer so short pauses of
+            // the processor don't starve it (starved sound made the picture skip frames to keep up)
+            override fun buildAudioSink(context: android.content.Context, enableFloatOutput: Boolean,
+                                        enableAudioTrackPlaybackParams: Boolean): androidx.media3.exoplayer.audio.AudioSink? =
+                if (!isTv) super.buildAudioSink(context, enableFloatOutput, enableAudioTrackPlaybackParams)
+                else androidx.media3.exoplayer.audio.DefaultAudioSink.Builder(context)
+                    .setEnableFloatOutput(false)
+                    .setEnableAudioTrackPlaybackParams(false)
+                    .setAudioTrackBufferSizeProvider(androidx.media3.exoplayer.audio.DefaultAudioTrackBufferSizeProvider.Builder()
+                        .setMinPcmBufferDurationUs(400_000).setMaxPcmBufferDurationUs(1_000_000).build())
+                    .build()
         }
             .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON)
             .setEnableDecoderFallback(true)
@@ -1765,7 +1776,9 @@ class MainActivity : Activity() {
         var requests = 0; var errors = 0; var lastError = ""; var lastRequestMs = -1L; var bytes = 0L
         var bandwidth = 0L; var rebuffers = 0; var dropped = 0
         var videoDecoder = ""; var audioDecoder = ""; var wasReady = false
+        var audioOut = ""; var underruns = 0
         fun reset() {
+            underruns = 0
             openAt = SystemClock.elapsedRealtime(); firstFrameMs = -1; redirectMs = -1
             requests = 0; errors = 0; lastError = ""; lastRequestMs = -1; bytes = 0
             rebuffers = 0; dropped = 0; wasReady = false; LiveDataSource.reconnects = 0
@@ -1795,6 +1808,18 @@ class MainActivity : Activity() {
         override fun onVideoDecoderInitialized(t: androidx.media3.exoplayer.analytics.AnalyticsListener.EventTime,
                                                decoderName: String, initializedTimestampMs: Long, initializationDurationMs: Long) {
             Diag.videoDecoder = decoderName
+        }
+        override fun onAudioUnderrun(t: androidx.media3.exoplayer.analytics.AnalyticsListener.EventTime,
+                                     bufferSize: Int, bufferSizeMs: Long, elapsedSinceLastFeedMs: Long) {
+            Diag.underruns++
+        }
+        override fun onAudioTrackInitialized(t: androidx.media3.exoplayer.analytics.AnalyticsListener.EventTime,
+                                             c: androidx.media3.exoplayer.audio.AudioSink.AudioTrackConfig) {
+            val ch = Integer.bitCount(c.channelConfig)
+            val enc = when (c.encoding) { C.ENCODING_PCM_16BIT -> "16 bits"; C.ENCODING_PCM_FLOAT -> "float"; else -> "cod ${c.encoding}" }
+            val bytesPerSec = c.sampleRate.toLong() * ch * (if (c.encoding == C.ENCODING_PCM_FLOAT) 4 else 2)
+            val ms = if (bytesPerSec > 0) c.bufferSize * 1000L / bytesPerSec else 0
+            Diag.audioOut = "${c.sampleRate} Hz · $ch canales · $enc · búfer $ms ms" + if (c.tunneling) " · túnel" else ""
         }
         override fun onAudioDecoderInitialized(t: androidx.media3.exoplayer.analytics.AnalyticsListener.EventTime,
                                                decoderName: String, initializedTimestampMs: Long, initializationDurationMs: Long) {
@@ -1830,6 +1855,7 @@ class MainActivity : Activity() {
         if (guideBuilding) lines.add("Actualizando la guía en segundo plano…")
         lines.add("Video ${v?.sampleMimeType?.substringAfter('/') ?: "—"} (${short(Diag.videoDecoder).ifEmpty { "—" }})  ·  " +
             "Audio ${a?.sampleMimeType?.substringAfter('/') ?: "—"} (${short(Diag.audioDecoder).ifEmpty { "—" }})")
+        if (Diag.audioOut.isNotEmpty()) lines.add("Salida de audio ${Diag.audioOut}  ·  Faltas de audio ${Diag.underruns}")
         if (Diag.dropped > 0) lines.add("Cuadros perdidos ${Diag.dropped}")
         if (playerRebuilds > 0) lines.add("Reproductor reiniciado ${playerRebuilds} veces (imagen congelada: $freezeFixes)")
         return lines.joinToString("\n")
