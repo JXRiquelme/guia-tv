@@ -867,6 +867,7 @@ class MainActivity : Activity() {
         if (isTv && p.playbackState != Player.STATE_IDLE) p.stop()
         codecMode = codecModeOf(ch)
         applyLanguages(p)
+        LiveDataSource.generation++
         p.setMediaItem(liveItem(ch))
         p.prepare()
         p.playWhenReady = true
@@ -1013,6 +1014,7 @@ class MainActivity : Activity() {
         p.stop()   // frees the (single) connection; the last picture stays on screen
         main.postDelayed({
             if (player === p && token == playToken && vod == null) {
+                LiveDataSource.generation++
                 p.setMediaItem(liveItem(ch))
                 p.prepare()
                 p.playWhenReady = true
@@ -1039,6 +1041,7 @@ class MainActivity : Activity() {
     }
 
     private fun stopPlayback() {
+        LiveDataSource.generation++
         main.removeCallbacks(vodSaver)
         main.removeCallbacks(pendingZap)
         player?.playWhenReady = false   // nothing to watch: the health check leaves it alone
@@ -1856,7 +1859,10 @@ class MainActivity : Activity() {
         lines.add("Video ${v?.sampleMimeType?.substringAfter('/') ?: "—"} (${short(Diag.videoDecoder).ifEmpty { "—" }})  ·  " +
             "Audio ${a?.sampleMimeType?.substringAfter('/') ?: "—"} (${short(Diag.audioDecoder).ifEmpty { "—" }})")
         if (Diag.audioOut.isNotEmpty()) lines.add("Salida de audio ${Diag.audioOut}  ·  Faltas de audio ${Diag.underruns}")
-        if (Diag.dropped > 0) lines.add("Cuadros perdidos ${Diag.dropped}")
+        if (Diag.dropped > 0) lines.add("Cuadros perdidos ${Diag.dropped}" + (p.videoDecoderCounters?.let { c ->
+            val n = c.videoFrameProcessingOffsetCount
+            "  ·  Atraso medio ${if (n > 0) -(c.totalVideoFrameProcessingOffsetUs / n / 1000) else 0} ms  ·  Seguidos ${c.maxConsecutiveDroppedBufferCount}"
+        } ?: ""))
         if (playerRebuilds > 0) lines.add("Reproductor reiniciado ${playerRebuilds} veces (imagen congelada: $freezeFixes)")
         return lines.joinToString("\n")
     }

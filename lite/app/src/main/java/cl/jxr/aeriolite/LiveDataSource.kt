@@ -22,13 +22,27 @@ class LiveDataSource(private val upstream: DataSource, private val isLive: (Uri)
     private var live = false
     private var opened = false
 
-    /** Times the connection was opened again during this channel (for the diagnostics). */
-    companion object { @Volatile var reconnects = 0 }
+    companion object {
+        /** Times the connection was opened again during this channel (for the diagnostics). */
+        @Volatile var reconnects = 0
+        /**
+         * Bumped whenever another channel (or option) starts or playback stops: a source of an
+         * older one must never open the connection again (the server allows one at a time, and a
+         * leftover reopening it kept the new channel from connecting).
+         */
+        @Volatile var generation = 0
+    }
+    private var myGeneration = -1
+    private var openedAt = 0L
+    @Volatile private var closed = false
 
     override fun addTransferListener(transferListener: TransferListener) = upstream.addTransferListener(transferListener)
 
     override fun open(dataSpec: DataSpec): Long {
         spec = dataSpec
+        closed = false
+        myGeneration = generation
+        openedAt = android.os.SystemClock.elapsedRealtime()
         val len = upstream.open(dataSpec)
         opened = true
         live = isLive(dataSpec.uri) && dataSpec.position == 0L && (len == C.LENGTH_UNSET.toLong() || len <= 0L)
@@ -46,6 +60,9 @@ class LiveDataSource(private val upstream: DataSource, private val isLive: (Uri)
                 C.RESULT_END_OF_INPUT
             }
             if (r != C.RESULT_END_OF_INPUT) return r
+            // only the channel on screen, open for a while (not one being left), asks again
+            if (closed || myGeneration != generation || Thread.currentThread().isInterrupted ||
+                android.os.SystemClock.elapsedRealtime() - openedAt < 5_000) return C.RESULT_END_OF_INPUT
             // the server closed the stream: ask again (a few quick tries, then let the player decide)
             if (++tries > 4) return C.RESULT_END_OF_INPUT
             try { upstream.close() } catch (_: IOException) { }
@@ -56,6 +73,7 @@ class LiveDataSource(private val upstream: DataSource, private val isLive: (Uri)
                 Thread.currentThread().interrupt()
                 return C.RESULT_END_OF_INPUT
             }
+            if (closed || myGeneration != generation) return C.RESULT_END_OF_INPUT
             try {
                 val s = spec ?: return C.RESULT_END_OF_INPUT
                 upstream.open(s.buildUpon().setPosition(0).setLength(C.LENGTH_UNSET.toLong()).build())
@@ -72,6 +90,7 @@ class LiveDataSource(private val upstream: DataSource, private val isLive: (Uri)
     override fun getResponseHeaders(): Map<String, List<String>> = upstream.responseHeaders
 
     override fun close() {
+        closed = true
         if (opened) upstream.close()
         opened = false
     }
