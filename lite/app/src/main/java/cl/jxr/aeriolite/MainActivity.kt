@@ -890,6 +890,7 @@ class MainActivity : Activity() {
     // ---------------------------------------------------------------- VLC (TV, chosen per channel)
 
     private val alt by lazy { AltPlayers.create(this) }
+    private val vlcDeintNames = listOf("Desactivado", "Suave (liviano)", "Mejor (más exigente)")
     private lateinit var altLayer: FrameLayout
     private var altOn = false
     private var altRetries = 0
@@ -909,11 +910,11 @@ class MainActivity : Activity() {
                 if (!altOn || token != playToken) return@post
                 altRetries++
                 if (altRetries >= 3) showStatus("Recuperando la señal…")
-                main.postDelayed({ if (altOn && token == playToken) alt.play(streamUrl(ch), Net.USER_AGENT) },
+                main.postDelayed({ if (altOn && token == playToken) alt.play(streamUrl(ch), Net.USER_AGENT, prefs.getInt("vlc_deint", 0)) },
                     if (altRetries > 5) 4_000L else 800L)
             }
         }
-        alt.play(streamUrl(ch), Net.USER_AGENT)
+        alt.play(streamUrl(ch), Net.USER_AGENT, prefs.getInt("vlc_deint", 0))
     }
 
     private fun stopAlt() {
@@ -4213,7 +4214,7 @@ class MainActivity : Activity() {
             "Editar este canal" + (channels.getOrNull(current)?.let { ":  ${it.name}" } ?: ""),
             "Volver a la lista predeterminada de canales",
             "Vincular un Roku",
-        ), -1) { pick ->
+        ) + (if (isTv) listOf("Quitar rayas con VLC (entrelazado):  ${vlcDeintNames[prefs.getInt("vlc_deint", 0).coerceIn(0, 2)]}") else emptyList()), -1) { pick ->
             when (pick) {
                 4 -> openGoogleAccount()
                 5 -> toggleStats()
@@ -4240,6 +4241,13 @@ class MainActivity : Activity() {
                     if (c == 0) resetToDefault()
                 }
                 9 -> linkRoku()
+                10 -> main.post {
+                    showPicker("Quitar rayas con VLC", vlcDeintNames, prefs.getInt("vlc_deint", 0).coerceIn(0, 2)) { c ->
+                        prefs.edit().putInt("vlc_deint", c).apply()
+                        // the channel playing with VLC takes it right away
+                        if (altOn) channels.getOrNull(current)?.let { ch -> alt.play(streamUrl(ch), Net.USER_AGENT, c) }
+                    }
+                }
             }
         }
     }

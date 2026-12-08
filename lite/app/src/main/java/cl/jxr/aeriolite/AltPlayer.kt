@@ -12,7 +12,8 @@ interface AltPlayer {
     var onPicture: (() -> Unit)?
     var onFailed: (() -> Unit)?
     fun attach(container: FrameLayout)
-    fun play(url: String, userAgent: String)
+    /** deinterlace: 0 off, 1 light (blend), 2 best (yadif). */
+    fun play(url: String, userAgent: String, deinterlace: Int = 0)
     fun stop()
     fun release()
     /** Short technical line for the diagnostics. */

@@ -10,7 +10,7 @@ object AltPlayers {
         override var onPicture: (() -> Unit)? = null
         override var onFailed: (() -> Unit)? = null
         override fun attach(container: FrameLayout) {}
-        override fun play(url: String, userAgent: String) {}
+        override fun play(url: String, userAgent: String, deinterlace: Int) {}
         override fun stop() {}
         override fun release() {}
         override fun stats() = ""

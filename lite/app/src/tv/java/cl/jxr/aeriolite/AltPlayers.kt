@@ -19,7 +19,7 @@ private class VlcPlayer(private val context: Context) : AltPlayer {
     override var onFailed: (() -> Unit)? = null
 
     private val lib by lazy {
-        LibVLC(context, arrayListOf("--network-caching=2500", "--live-caching=2500", "--http-reconnect", "--no-stats"))
+        LibVLC(context, arrayListOf("--network-caching=1000", "--live-caching=1000", "--http-reconnect", "--no-stats"))
     }
     private var player: MediaPlayer? = null
     private var layout: VLCVideoLayout? = null
@@ -44,11 +44,21 @@ private class VlcPlayer(private val context: Context) : AltPlayer {
         return p
     }
 
-    override fun play(url: String, userAgent: String) {
+    override fun play(url: String, userAgent: String, deinterlace: Int) {
         val p = ensure()
         val m = Media(lib, Uri.parse(url))
-        m.setHWDecoderEnabled(true, false)
-        m.addOption(":network-caching=2500")
+        if (deinterlace == 0) {
+            m.setHWDecoderEnabled(true, false)
+        } else {
+            // the chip decodes, VLC removes the combs of interlaced channels (frames go through VLC)
+            m.setHWDecoderEnabled(true, true)
+            m.addOption(":no-mediacodec-dr")
+            m.addOption(":no-omxil-dr")
+            m.addOption(":deinterlace=-1")
+            m.addOption(":deinterlace-mode=" + if (deinterlace == 2) "yadif" else "blend")
+        }
+        // shorter wait before the picture starts (it took 5–6 s)
+        m.addOption(":network-caching=1000")
         m.addOption(":http-user-agent=$userAgent")
         p.media = m
         m.release()
