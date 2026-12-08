@@ -20,8 +20,8 @@ android {
         applicationId = "cl.jxr.aeriolite"
         minSdk = 21
         targetSdk = 35
-        versionCode = 111
-        versionName = "2.21"
+        versionCode = 112
+        versionName = "2.22"
         // ARM only (phones and Android TV boxes): keeps the FFmpeg part small
         ndk { abiFilters += listOf("armeabi-v7a", "arm64-v8a") }
         buildConfigField("String", "SUPABASE_URL", cloudValue("supabase_url"))
@@ -96,4 +96,6 @@ dependencies {
     "movilImplementation"("androidx.mediarouter:mediarouter:1.6.0")
     // FFmpeg for casting: copies the picture, converts the sound to AAC (only while casting)
     "movilImplementation"("dev.ffmpegkit-maintained:ffmpeg:6.0.3")
+    // TV: VLC as a second player for channels the TV's chip can't show smoothly (opt-in)
+    "tvImplementation"("org.videolan.android:libvlc-all:3.6.3")
 }

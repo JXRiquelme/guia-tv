@@ -860,6 +860,17 @@ class MainActivity : Activity() {
             try { old.stop(); old.clearVideoSurface(); old.release() } catch (_: Exception) { }
         }
         playerCodecMode = mode
+        if (isTv && mode == 6 && alt.available) {
+            // VLC plays this channel: the usual player stays quiet
+            player?.let { if (it.playbackState != Player.STATE_IDLE) it.stop() }
+            codecMode = mode
+            LiveDataSource.generation++
+            playToken++
+            startAlt(ch)
+            showInfo(false)
+            return
+        }
+        stopAlt()
         val p = ensurePlayer()
         // TV: stop before the next channel, so its video starts on a fresh decoder. Switching
         // straight from one channel to the next sometimes left the old picture frozen (or black)
@@ -874,6 +885,39 @@ class MainActivity : Activity() {
         playToken++
         showInfo(false)
         if (portrait) applyLayoutMode()
+    }
+
+    // ---------------------------------------------------------------- VLC (TV, chosen per channel)
+
+    private val alt by lazy { AltPlayers.create(this) }
+    private lateinit var altLayer: FrameLayout
+    private var altOn = false
+    private var altRetries = 0
+
+    private fun startAlt(ch: Channel) {
+        altOn = true
+        altRetries = 0
+        altLayer.visibility = View.VISIBLE
+        val token = playToken
+        alt.onPicture = { main.post { if (altOn) { hideStatus(); altRetries = 0 } } }
+        // the stream ended or failed: open it again (a few times), like the usual player does
+        alt.onFailed = {
+            main.post {
+                if (!altOn || token != playToken) return@post
+                altRetries++
+                if (altRetries >= 3) showStatus("Recuperando la señal…")
+                main.postDelayed({ if (altOn && token == playToken) alt.play(streamUrl(ch), Net.USER_AGENT) },
+                    if (altRetries > 5) 4_000L else 800L)
+            }
+        }
+        alt.play(streamUrl(ch), Net.USER_AGENT)
+    }
+
+    private fun stopAlt() {
+        if (!altOn) return
+        altOn = false
+        alt.stop()
+        if (::altLayer.isInitialized) altLayer.visibility = View.GONE
     }
 
     private fun liveItem(ch: Channel): MediaItem {
@@ -1039,6 +1083,7 @@ class MainActivity : Activity() {
     private val pendingZap = Runnable { play(current) }
 
     private fun releasePlayer() {
+        stopAlt()
         main.removeCallbacks(health)
         main.removeCallbacks(vodSaver)
         main.removeCallbacks(pendingZap)
@@ -1048,6 +1093,7 @@ class MainActivity : Activity() {
     }
 
     private fun stopPlayback() {
+        stopAlt()
         LiveDataSource.generation++
         main.removeCallbacks(vodSaver)
         main.removeCallbacks(pendingZap)
@@ -1899,6 +1945,11 @@ class MainActivity : Activity() {
             if (statsOn) statsView.visibility = if (browser.visibility == View.VISIBLE) View.INVISIBLE else View.VISIBLE
             val p = player
             val f = p?.videoFormat
+            if (altOn) {
+                statsView.text = alt.stats().ifEmpty { "Reproductor VLC" }
+                main.postDelayed(this, 1000)
+                return
+            }
             if (p != null && f != null && f.width > 0) {
                 // Frames really shown per second (the stream's declared rate is often missing in TV streams)
                 val counters = p.videoDecoderCounters
@@ -1968,6 +2019,7 @@ class MainActivity : Activity() {
     }
 
     private fun playVod(w: Watch) {
+        stopAlt()
         val acc = xtream() ?: return
         saveVodProgress()
         if (portrait) root.post { applyLayoutMode() }
@@ -4008,7 +4060,7 @@ class MainActivity : Activity() {
     /** Mode the current player was opened with (TV). */
     private var playerCodecMode = 0
     private val codecModeNames = listOf("Normal", "Audio alternativo", "Video alternativo", "Audio y video alternativos",
-        "Túnel (sincronía por hardware)", "Fluido (no saltar cuadros)")
+        "Túnel (sincronía por hardware)", "Fluido (no saltar cuadros)", "Reproductor VLC")
     /** The channel's own mode if it has one, otherwise the general one (Configuración). */
     private fun codecModeOf(ch: Channel) = if (!isTv) 0 else
         prefs.getInt("codec_" + ch.name, -1).let { if (it in codecModeNames.indices) it else prefs.getInt("codec_all", 0).coerceIn(0, codecModeNames.size - 1) }
@@ -5120,6 +5172,9 @@ class MainActivity : Activity() {
         }
         surface = if (GLASS) TextureView(this) else SurfaceView(this)
         root.addView(surface, FrameLayout.LayoutParams(-1, -1, Gravity.CENTER))
+        altLayer = FrameLayout(this).apply { visibility = View.GONE; setBackgroundColor(Color.BLACK) }
+        root.addView(altLayer, FrameLayout.LayoutParams(-1, -1, Gravity.CENTER))
+        if (alt.available) alt.attach(altLayer)
         shutter = FrameLayout(this).apply { setBackgroundColor(Color.BLACK); visibility = View.GONE }
         root.addView(shutter, FrameLayout.LayoutParams(-1, -1))
         // while casting: the channel's logo instead of a frozen picture

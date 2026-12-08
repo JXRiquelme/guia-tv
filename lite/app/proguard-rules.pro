@@ -11,3 +11,7 @@
 
 # FFmpeg (casting converter) calls back into its Java classes from native code
 -keep class com.arthenica.** { *; }
+
+# VLC (TV second player): native code calls back into its Java classes
+-keep class org.videolan.libvlc.** { *; }
+-dontwarn org.videolan.**
