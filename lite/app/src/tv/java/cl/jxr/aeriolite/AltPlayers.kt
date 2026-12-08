@@ -72,6 +72,8 @@ private class VlcPlayer(private val context: Context) : AltPlayer {
     override fun release() {
         val p = player ?: return
         player = null
+        // no more events from it (its "ended" made the app open the channel again: two connections)
+        try { p.setEventListener(null) } catch (_: Exception) { }
         try { p.stop(); p.detachViews(); p.release() } catch (_: Exception) { }
     }
 

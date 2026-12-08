@@ -870,6 +870,7 @@ class MainActivity : Activity() {
             showInfo(false)
             return
         }
+        val leavingAlt = altOn
         stopAlt()
         val p = ensurePlayer()
         // TV: stop before the next channel, so its video starts on a fresh decoder. Switching
@@ -880,7 +881,11 @@ class MainActivity : Activity() {
         applyLanguages(p)
         LiveDataSource.generation++
         p.setMediaItem(liveItem(ch))
-        p.prepare()
+        if (leavingAlt) {
+            // coming from a VLC channel: its connection closes first (the server allows only one)
+            val next = playToken + 1
+            main.postDelayed({ if (playToken == next && player === p) p.prepare() }, 1_200)
+        } else p.prepare()
         p.playWhenReady = true
         playToken++
         showInfo(false)
@@ -896,6 +901,8 @@ class MainActivity : Activity() {
     private var altRetries = 0
 
     private fun startAlt(ch: Channel) {
+        val wasAlt = altOn
+        alt.release()
         altOn = true
         altRetries = 0
         // two video surfaces can't share the screen: the usual player's one goes away meanwhile
@@ -916,8 +923,9 @@ class MainActivity : Activity() {
         }
         // a fresh VLC player per channel, attached once its picture area is on screen
         // (reusing it after the area was hidden left the next channel black, with sound)
-        alt.release()
-        altLayer.post { if (altOn && token == playToken) alt.play(streamUrl(ch), Net.USER_AGENT, prefs.getInt("vlc_deint", 0)) }
+        // the server allows one connection: give the previous channel's a moment to close
+        altLayer.postDelayed({ if (altOn && token == playToken) alt.play(streamUrl(ch), Net.USER_AGENT, prefs.getInt("vlc_deint", 0)) },
+            if (wasAlt) 900L else 600L)
     }
 
     private fun stopAlt() {
