@@ -1801,7 +1801,7 @@ class MainActivity : Activity() {
         val v = p.videoFormat
         val a = p.audioFormat
         val rate = listOf(v?.averageBitrate ?: -1, v?.bitrate ?: -1, v?.peakBitrate ?: -1).firstOrNull { it > 0 }?.toLong() ?: -1L
-        fun short(name: String) = name.substringAfterLast('.').removePrefix("OMX.").take(28)
+        fun short(name: String) = name.removePrefix("OMX.").take(34)
         val lines = mutableListOf<String>()
         if (vod != null) lines.add("Primer cuadro ${secs(Diag.firstFrameMs)}")
         lines.add("Velocidad ${mbps(Diag.bandwidth)}  ·  Video ${mbps(rate)}  ·  Buffer ${p.totalBufferedDuration / 1000} s")
