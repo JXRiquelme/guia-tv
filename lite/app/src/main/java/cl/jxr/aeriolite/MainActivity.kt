@@ -914,13 +914,16 @@ class MainActivity : Activity() {
                     if (altRetries > 5) 4_000L else 800L)
             }
         }
-        alt.play(streamUrl(ch), Net.USER_AGENT, prefs.getInt("vlc_deint", 0))
+        // a fresh VLC player per channel, attached once its picture area is on screen
+        // (reusing it after the area was hidden left the next channel black, with sound)
+        alt.release()
+        altLayer.post { if (altOn && token == playToken) alt.play(streamUrl(ch), Net.USER_AGENT, prefs.getInt("vlc_deint", 0)) }
     }
 
     private fun stopAlt() {
         if (!altOn) return
         altOn = false
-        alt.stop()
+        alt.release()
         if (::altLayer.isInitialized) altLayer.visibility = View.GONE
         surface.visibility = View.VISIBLE
     }
