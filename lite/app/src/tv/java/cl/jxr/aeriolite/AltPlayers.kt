@@ -67,7 +67,7 @@ private class VlcPlayer(private val context: Context) : AltPlayer {
 
     override fun stats(): String {
         val p = player ?: return ""
-        val t = p.videoTrack
+        val t = p.currentVideoTrack
         val size = if (t != null && t.width > 0) "${t.width}×${t.height}" else ""
         return "Reproductor VLC" + (if (size.isNotEmpty()) "  ·  $size" else "") + (if (p.isPlaying) "  ·  reproduciendo" else "")
     }
