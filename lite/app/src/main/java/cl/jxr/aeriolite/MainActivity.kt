@@ -937,6 +937,13 @@ class MainActivity : Activity() {
                     }
                     if (now - stallSince >= limit) recover()
                 } else stallSince = 0L
+                // TV "Túnel" (opt-in): the chip sometimes stops the picture while the sound goes on;
+                // the channel is opened again right there (only in that mode)
+                if (isTv && codecMode == 4 && !stuck && pictureFrozen(p)) {
+                    freezeFixes++
+                    freezeFrames = -1; freezeSince = 0L
+                    play(current)
+                }
             }
             main.postDelayed(this, 1_000)
         }
