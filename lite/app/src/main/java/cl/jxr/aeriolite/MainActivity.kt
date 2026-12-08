@@ -897,6 +897,9 @@ class MainActivity : Activity() {
     private fun startAlt(ch: Channel) {
         altOn = true
         altRetries = 0
+        // two video surfaces can't share the screen: the usual player's one goes away meanwhile
+        // (it covered VLC's picture: only the sound was left)
+        surface.visibility = View.GONE
         altLayer.visibility = View.VISIBLE
         val token = playToken
         alt.onPicture = { main.post { if (altOn) { hideStatus(); altRetries = 0 } } }
@@ -918,6 +921,7 @@ class MainActivity : Activity() {
         altOn = false
         alt.stop()
         if (::altLayer.isInitialized) altLayer.visibility = View.GONE
+        surface.visibility = View.VISIBLE
     }
 
     private fun liveItem(ch: Channel): MediaItem {
@@ -5172,7 +5176,7 @@ class MainActivity : Activity() {
         }
         surface = if (GLASS) TextureView(this) else SurfaceView(this)
         root.addView(surface, FrameLayout.LayoutParams(-1, -1, Gravity.CENTER))
-        altLayer = FrameLayout(this).apply { visibility = View.GONE; setBackgroundColor(Color.BLACK) }
+        altLayer = FrameLayout(this).apply { visibility = View.GONE }
         root.addView(altLayer, FrameLayout.LayoutParams(-1, -1, Gravity.CENTER))
         if (alt.available) alt.attach(altLayer)
         shutter = FrameLayout(this).apply { setBackgroundColor(Color.BLACK); visibility = View.GONE }
