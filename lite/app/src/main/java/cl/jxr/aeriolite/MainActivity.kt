@@ -208,6 +208,7 @@ class MainActivity : Activity() {
     private lateinit var portraitCast: ImageView
     private lateinit var portraitFav: ImageView
     private lateinit var portraitPlay: ImageView
+    private lateinit var portraitInfo: ImageView
     private lateinit var portraitPip: ImageView
     private lateinit var epgCloseButton: View
     private val landscapeParams = HashMap<View, FrameLayout.LayoutParams>()
@@ -1367,7 +1368,9 @@ class MainActivity : Activity() {
         add(portraitCast)
         add(portraitPip)
         add(portraitFav)
-        add(icon(R.drawable.ic_info) { toggleStats() })
+        portraitInfo = icon(R.drawable.ic_info) { toggleStats() }
+        portraitInfo.setColorFilter(if (statsOn) ACCENT else Color.WHITE)
+        add(portraitInfo)
         portraitLock = icon(R.drawable.ic_lock_open) {
             // the lock is for the player: fold the guide away first
             if (!guideCollapsed && !locked) { collapseGuide(); main.postDelayed({ toggleLock() }, 320) } else toggleLock()
@@ -1947,6 +1950,8 @@ class MainActivity : Activity() {
         statsOn = on
         prefs.edit().putBoolean("show_stats", on).apply()
         infoButton.setColorFilter(if (on) ACCENT else Color.WHITE)
+        // the (i) under the picture too: yellow while the technical data is on screen
+        if (::portraitInfo.isInitialized) portraitInfo.setColorFilter(if (on) ACCENT else Color.WHITE)
         lastFrames = -1
         main.removeCallbacks(statsTick)
         if (on) { statsView.text = "…"; statsView.visibility = View.VISIBLE; statsTick.run() }
