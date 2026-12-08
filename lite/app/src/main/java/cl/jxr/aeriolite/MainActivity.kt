@@ -702,7 +702,11 @@ class MainActivity : Activity() {
             .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON)
             .setEnableDecoderFallback(true)
             .setMediaCodecSelector(codecSelector)
+        // "Túnel": the TV's chip keeps sound and picture in step itself (helps some TVs with 1080i channels)
+        val selector = androidx.media3.exoplayer.trackselection.DefaultTrackSelector(this)
+        if (isTv && playerCodecMode == 4) selector.setParameters(selector.buildUponParameters().setTunnelingEnabled(true))
         val p = ExoPlayer.Builder(this, renderers)
+            .setTrackSelector(selector)
             .setMediaSourceFactory(DefaultMediaSourceFactory(
                 // live channels: when the server closes the stream it is asked for again without a stop
                 androidx.media3.datasource.DataSource.Factory { LiveDataSource(http.createDataSource()) { vod == null } },
@@ -792,6 +796,7 @@ class MainActivity : Activity() {
         subtitleText.visibility = View.GONE
         if (aspectMode != 0) { aspectMode = 0; fitVideo() }
         current = index.coerceIn(0, channels.size - 1)
+        val wasRecovering = recoverAttempts > 0 || showingStatus()
         recoverAttempts = 0
         if (castingTo != null) {
             castMedia()?.let { caster?.send(it) }
@@ -825,7 +830,8 @@ class MainActivity : Activity() {
         // TV: a channel with another playback mode gets a brand-new player, so no decoder of the
         // previous mode stays behind (that could leave every following channel without picture)
         val mode = codecModeOf(ch)
-        if (isTv && mode != playerCodecMode) player?.let { old ->
+        val struggled = isTv && player?.let { (it.videoDecoderCounters?.droppedBufferCount ?: 0) > 150 } == true
+        if (isTv && (mode != playerCodecMode || struggled || wasRecovering)) player?.let { old ->
             player = null
             try { old.stop(); old.clearVideoSurface(); old.release() } catch (_: Exception) { }
         }
@@ -3949,10 +3955,11 @@ class MainActivity : Activity() {
     @Volatile private var codecMode = 0
     /** Mode the current player was opened with (TV). */
     private var playerCodecMode = 0
-    private val codecModeNames = listOf("Normal", "Audio alternativo", "Video alternativo", "Audio y video alternativos")
+    private val codecModeNames = listOf("Normal", "Audio alternativo", "Video alternativo", "Audio y video alternativos",
+        "Túnel (sincronía por hardware)")
     /** The channel's own mode if it has one, otherwise the general one (Configuración). */
     private fun codecModeOf(ch: Channel) = if (!isTv) 0 else
-        prefs.getInt("codec_" + ch.name, -1).let { if (it in codecModeNames.indices) it else prefs.getInt("codec_all", 0).coerceIn(0, 3) }
+        prefs.getInt("codec_" + ch.name, -1).let { if (it in codecModeNames.indices) it else prefs.getInt("codec_all", 0).coerceIn(0, codecModeNames.size - 1) }
     private fun ownCodecMode(ch: Channel) = prefs.getInt("codec_" + ch.name, -1).takeIf { it in codecModeNames.indices }
 
     private val codecSelector = androidx.media3.exoplayer.mediacodec.MediaCodecSelector { mime, secure, tunneling ->
@@ -3972,7 +3979,7 @@ class MainActivity : Activity() {
 
     private fun chooseCodecMode(ch: Channel) {
         val before = codecModeOf(ch)
-        val general = codecModeNames[prefs.getInt("codec_all", 0).coerceIn(0, 3)]
+        val general = codecModeNames[prefs.getInt("codec_all", 0).coerceIn(0, codecModeNames.size - 1)]
         val own = ownCodecMode(ch)
         showPicker("${ch.name}: reproducción", listOf("Como el general ($general)") + codecModeNames, (own ?: -1) + 1) { pick ->
             prefs.edit().apply { if (pick == 0) remove("codec_" + ch.name) else putInt("codec_" + ch.name, pick - 1) }.apply()
@@ -3986,7 +3993,7 @@ class MainActivity : Activity() {
 
     /** Configuración (TV): the mode for every channel that has none of its own. */
     private fun chooseGeneralCodecMode() {
-        val now = prefs.getInt("codec_all", 0).coerceIn(0, 3)
+        val now = prefs.getInt("codec_all", 0).coerceIn(0, codecModeNames.size - 1)
         showPicker("Reproducción de todos los canales", codecModeNames, now) { pick ->
             if (pick == now) return@showPicker
             val ch = channels.getOrNull(current)
@@ -4094,7 +4101,7 @@ class MainActivity : Activity() {
             google,
             "Diagnóstico (datos técnicos en pantalla):  ${if (statsOn) "Activado" else "Desactivado"}",
         ) + listOf(
-            if (isTv) "Reproducción de todos los canales:  ${codecModeNames[prefs.getInt("codec_all", 0).coerceIn(0, 3)]}" else "Quitar rayas en movimiento (entrelazado):  ${deintNames[prefs.getInt("deint", 0)]}",
+            if (isTv) "Reproducción de todos los canales:  ${codecModeNames[prefs.getInt("codec_all", 0).coerceIn(0, codecModeNames.size - 1)]}" else "Quitar rayas en movimiento (entrelazado):  ${deintNames[prefs.getInt("deint", 0)]}",
             "Editar este canal" + (channels.getOrNull(current)?.let { ":  ${it.name}" } ?: ""),
             "Volver a la lista predeterminada de canales",
             "Vincular un Roku",
@@ -4824,6 +4831,8 @@ class MainActivity : Activity() {
         status.translationY = if (vod == null) 0f else if (GLASS) -dp(120).toFloat() else -root.height * 0.22f
         status.visibility = View.VISIBLE
     }
+
+    private fun showingStatus() = ::status.isInitialized && status.visibility == View.VISIBLE
 
     private fun hideStatus() {
         status.visibility = View.GONE
