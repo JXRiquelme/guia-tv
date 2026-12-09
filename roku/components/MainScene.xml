@@ -84,5 +84,6 @@
     <Timer id="prepTimer" duration="15" repeat="false" />
     <Timer id="cloudTimer" duration="600" repeat="true" />
     <Timer id="linkTimer" duration="4" repeat="true" />
+    <Timer id="reconnectTimer" duration="1" repeat="false" />
   </children>
 </component>

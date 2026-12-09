@@ -86,6 +86,8 @@ sub init()
     m.firstStart = true
     m.stayFull = false
     m.stallSince = 0
+    m.liveRetry = 0
+    m.reconnectTimer = invalid
     m.pickedAt = -10000
     m.sideOpen = false
     m.liveUrl = ""
@@ -1233,11 +1235,29 @@ sub playChannel(index as integer, force = false as boolean)
     if fmt = "hls" then other = "ts"
     m.cands = [{ url: url, fmt: fmt }, { url: url, fmt: other }]
     m.candIdx = 0
+    m.liveRetry = 0
+    if m.reconnectTimer <> invalid then m.reconnectTimer.control = "stop"
     startLiveCandidate()
     if m.liveFull then
         showOsd()
         if opts.Count() > 1 then showToast(ch.title + "  ·  " + opts[k].label)
     end if
+end sub
+
+sub scheduleReconnect(seconds as float)
+    if m.reconnectTimer = invalid then
+        m.reconnectTimer = m.top.findNode("reconnectTimer")
+        m.reconnectTimer.observeField("fire", "onReconnectTimer")
+    end if
+    m.reconnectTimer.control = "stop"
+    m.reconnectTimer.duration = seconds
+    m.reconnectTimer.control = "start"
+end sub
+
+sub onReconnectTimer()
+    if not m.liveMode or not m.video.visible then return
+    if m.video.state = "playing" then return
+    startLiveCandidate()
 end sub
 
 sub startLiveCandidate()
@@ -1462,7 +1482,14 @@ end function
 
 sub onVideoState()
     state = m.video.state
-    if state = "error" then
+    if state = "error" and m.liveMode and m.liveRetry < 3 then
+        ' the server allows one connection and may still count the one that just closed: the same
+        ' address again after a moment, before trying the other forms of the address
+        m.liveRetry = m.liveRetry + 1
+        if m.liveFull then showToast("Reconectando...")
+        scheduleReconnect(1.5 * m.liveRetry)
+        return
+    else if state = "error" then
         if m.video.position > 5 then m.resumeAt = m.video.position
         m.candIdx = m.candIdx + 1
         if m.candIdx < m.cands.Count() then
@@ -1479,9 +1506,12 @@ sub onVideoState()
         end if
         return
     else if state = "finished" and m.liveMode then
-        if m.liveFull then showToast("Reconectando (el servidor cortó la transmisión)")
+        ' the server closed the stream (it does every so often): reopen it after a short pause,
+        ' so the old connection is gone and the new one isn't refused
+        if m.liveFull then showToast("Reconectando...")
         m.candIdx = 0
-        startLiveCandidate()
+        m.liveRetry = 0
+        scheduleReconnect(0.8)
         return
     else if state = "finished" then
         removeHistory(histKey(m.playing))
@@ -1490,6 +1520,7 @@ sub onVideoState()
     else if state = "buffering" or state = "paused" then
         showOsd()
     else if state = "playing" and m.liveMode and not m.prepStarted then
+        m.liveRetry = 0
         m.prepStarted = true
         m.prepTimer.control = "start"
     else if state = "playing" and not m.liveMode and not m.audioChecked then
@@ -1546,10 +1577,13 @@ sub onOsdTick()
     ' a live channel stuck loading: reconnect it right here, without leaving the screen
     if m.liveMode and m.video.state = "buffering" then
         if m.stallSince = 0 then m.stallSince = m.clock.TotalSeconds()
-        if m.clock.TotalSeconds() - m.stallSince >= 12 then
+        ' stuck loading: reconnect sooner (it waited 12 s, with "buffering" on screen)
+        if m.clock.TotalSeconds() - m.stallSince >= 7 then
             m.stallSince = 0
-            if m.liveFull then showToast("Reconectando (señal trabada)")
-            startLiveCandidate()
+            if m.liveFull then showToast("Reconectando...")
+            m.video.control = "stop"
+            m.candIdx = 0
+            scheduleReconnect(0.8)
         end if
     else
         m.stallSince = 0
