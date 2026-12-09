@@ -75,7 +75,7 @@
 
   async function initGoogle() {
     if (!window.google || !google.accounts) { setTimeout(initGoogle, 300); return; }
-    const raw = crypto.randomUUID() + crypto.randomUUID();
+    const raw = [...crypto.getRandomValues(new Uint8Array(24))].map((x) => x.toString(16).padStart(2, "0")).join("");
     const hashed = await sha256hex(raw);
     google.accounts.id.initialize({
       client_id: C.googleClientId,
@@ -286,6 +286,7 @@
     setTimeout(() => open(sid, token), Math.min(800 * retries, 4000));
   }
 
+  $("#nowLogo").onerror = () => ($("#nowLogo").style.visibility = "hidden");
   const video = $("#video");
   video.addEventListener("playing", () => { status(""); retries = 0; clearTimeout(stallTimer); });
   video.addEventListener("waiting", () => {
@@ -298,7 +299,7 @@
   function updateNow() {
     const c = current();
     if (!c) return;
-    $("#nowLogo").src = c.logo || "";
+    $("#nowLogo").style.visibility = c.logo ? "" : "hidden"; $("#nowLogo").src = c.logo || "";
     $("#nowName").textContent = (cur >= 0 ? `${cur + 1}  ` : "") + c.name;
     const p = nowOf(c);
     $("#nowProg").textContent = p ? `${p[2]}  ·  ${hhmm(p[0])}–${hhmm(p[1])}` : "Sin información de guía";
@@ -395,7 +396,7 @@
     channels.forEach((c, i) => {
       const r = el("div", "gRow");
       const ch = el("div", "gCh");
-      const img = el("img"); img.src = c.logo; img.loading = "lazy"; ch.append(img, el("span", null, c.name));
+      const img = el("img"); img.src = c.logo; img.loading = "lazy"; img.onerror = () => (img.style.visibility = "hidden"); ch.append(img, el("span", null, c.name));
       ch.onclick = () => play(i);
       r.append(ch);
       const tr = el("div", "gTrack"); tr.style.width = width + "px";
