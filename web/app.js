@@ -31,7 +31,12 @@
   const validAcc = (x) => x && typeof x.base === "string" && x.base.startsWith("http") && x.user && x.pass;
   const base = () => acc.base.replace(/\/+$/, "");
   const api = (q) => `${base()}/player_api.php?username=${encodeURIComponent(acc.user)}&password=${encodeURIComponent(acc.pass)}${q}`;
-  const streamUrl = (sid) => `${base()}/live/${encodeURIComponent(acc.user)}/${encodeURIComponent(acc.pass)}/${sid}.ts`;
+  // the server sends each channel on to an http:// address, which an https page may not open: on the
+  // published site the channel goes through our own https gateway (api/live.mjs)
+  const streamUrl = (sid) => {
+    const u = `${base()}/live/${encodeURIComponent(acc.user)}/${encodeURIComponent(acc.pass)}/${sid}.ts`;
+    return location.protocol === "https:" ? "/api/live?u=" + encodeURIComponent(u) : u;
+  };
   const hhmm = (s) => new Date(s * 1000).toLocaleTimeString("es-CL", { hour: "2-digit", minute: "2-digit" });
   // Gmail ignores dots and letter case: jordan.riquelmeusa@ and jordanriquelmeusa@ are the same mailbox
   const normEmail = (e) => {
@@ -281,8 +286,9 @@
     player.load();
     const p = player.play(); if (p && p.catch) p.catch(() => {});
     // the server sometimes closes the stream: open it again after a moment (it allows one connection)
-    player.on(mpegts.Events.ERROR, () => reconnect(sid, token));
-    player.on(mpegts.Events.LOADING_COMPLETE, () => reconnect(sid, token));
+    player.on(mpegts.Events.ERROR, (type, detail, info) => { console.warn("TVOD", type, detail, info); reconnect(sid, token); });
+    // the gateway hands over each channel in stretches of a few minutes: the next one starts right away
+    player.on(mpegts.Events.LOADING_COMPLETE, () => { retries = 0; reconnect(sid, token); });
   }
 
   function reconnect(sid, token) {

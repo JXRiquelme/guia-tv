@@ -1,0 +1,30 @@
+name: Probar pasarela web
+# Abre un canal a través de la web publicada (api/live) durante unos segundos. Sin credenciales en el registro.
+on:
+  workflow_dispatch:
+    inputs:
+      sitio:
+        default: "https://tvod.vercel.app"
+      id:
+        default: "784808"
+jobs:
+  probar:
+    runs-on: ubuntu-latest
+    steps:
+      - run: sudo apt-get install -y -qq ffmpeg >/dev/null
+      - env:
+          SRC: ${{ secrets.SERVER_XMLTV_URL }}
+          SITIO: ${{ inputs.sitio }}
+          ID: ${{ inputs.id }}
+        run: |
+          python3 - <<'PY'
+          import os, subprocess, urllib.parse, time
+          u = urllib.parse.urlparse(os.environ["SRC"]); q = dict(urllib.parse.parse_qsl(u.query))
+          ch = f"{u.scheme}://{u.netloc}/live/{q['username']}/{q['password']}/{os.environ['ID']}.ts"
+          url = os.environ["SITIO"].rstrip("/") + "/api/live?u=" + urllib.parse.quote(ch, safe="")
+          t = time.time()
+          r = subprocess.run(["curl", "-s", "-o", "muestra.ts", "-w", "%{http_code} %{size_download} %{time_starttransfer}", "--max-time", "12", url], capture_output=True, text=True)
+          print("respuesta (código, bytes en 12 s, segundos al primer byte):", r.stdout)
+          p = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "stream=codec_name,codec_type", "-of", "compact", "muestra.ts"], capture_output=True, text=True)
+          print(p.stdout or p.stderr[:300])
+          PY
