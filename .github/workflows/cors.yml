@@ -1,34 +1,45 @@
 name: Revisar CORS del proveedor
-# ¿Puede un navegador leer los canales directo? Solo imprime cabeceras CORS y códigos (sin credenciales).
-on: workflow_dispatch
+# ¿Puede un navegador reproducir los canales directo? Imprime cabeceras, redirecciones (solo esquema y
+# servidor, sin credenciales) y el formato del video. Sin credenciales en el registro.
+on:
+  workflow_dispatch:
+    inputs:
+      ids:
+        description: "IDs de canales separados por coma"
+        default: "379615,379617,784808"
 jobs:
   revisar:
     runs-on: ubuntu-latest
     steps:
+      - run: sudo apt-get install -y -qq ffmpeg >/dev/null
       - env:
           SRC: ${{ secrets.SERVER_XMLTV_URL }}
+          IDS: ${{ inputs.ids }}
         run: |
           python3 - <<'PY'
-          import os, urllib.parse, urllib.request
+          import os, json, subprocess, urllib.parse, http.client
           u = urllib.parse.urlparse(os.environ["SRC"]); q = dict(urllib.parse.parse_qsl(u.query))
           base = f"{u.scheme}://{u.netloc}"
-          tests = {
-            "live ts": f"{base}/live/{q['username']}/{q['password']}/13538.ts",
-            "live m3u8": f"{base}/live/{q['username']}/{q['password']}/13538.m3u8",
-            "player_api": f"{base}/player_api.php?username={q['username']}&password={q['password']}",
-          }
-          for name, url in tests.items():
-              for method in ["OPTIONS", "GET"]:
-                  req = urllib.request.Request(url, method=method, headers={"Origin": "https://tvod.vercel.app",
-                        "Access-Control-Request-Method": "GET", "User-Agent": "Mozilla/5.0"})
-                  try:
-                      r = urllib.request.urlopen(req, timeout=20)
-                      h = {k.lower(): v for k, v in r.headers.items()}
-                      body = r.read(200) if method == "GET" else b""
-                      print(name, method, r.status, "ACAO=", h.get("access-control-allow-origin"), "type=", h.get("content-type"), "bytes", len(body))
-                  except urllib.error.HTTPError as e:
-                      h = {k.lower(): v for k, v in e.headers.items()}
-                      print(name, method, "HTTP", e.code, "ACAO=", h.get("access-control-allow-origin"))
-                  except Exception as e:
-                      print(name, method, "error", type(e).__name__)
+          def hop(url):
+              p = urllib.parse.urlparse(url)
+              C = http.client.HTTPSConnection if p.scheme == "https" else http.client.HTTPConnection
+              c = C(p.hostname, p.port, timeout=20)
+              c.request("GET", p.path + ("?" + p.query if p.query else ""), headers={"Origin": "https://tvod.vercel.app", "User-Agent": "Mozilla/5.0"})
+              r = c.getresponse(); h = {k.lower(): v for k, v in r.getheaders()}; r.close(); c.close()
+              return r.status, h
+          for sid in os.environ["IDS"].split(","):
+              sid = sid.strip(); url = f"{base}/live/{q['username']}/{q['password']}/{sid}.ts"
+              print(f"--- canal {sid}")
+              for _ in range(5):
+                  st, h = hop(url)
+                  p = urllib.parse.urlparse(url)
+                  print(f"  {st} {p.scheme}://{p.hostname}:{p.port or ''}  ACAO={h.get('access-control-allow-origin')} type={h.get('content-type')}")
+                  if st in (301, 302, 303, 307, 308):
+                      url = urllib.parse.urljoin(url, h["location"]); continue
+                  break
+              r = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "stream=codec_name,codec_type,field_order,width,height", "-of", "json",
+                                  "-user_agent", "Mozilla/5.0", "-rw_timeout", "15000000", url], capture_output=True, text=True, timeout=60)
+              try:
+                  for s in json.loads(r.stdout).get("streams", []): print("  ", s)
+              except Exception: print("   ffprobe sin datos")
           PY
