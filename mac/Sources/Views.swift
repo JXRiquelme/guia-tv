@@ -1155,6 +1155,7 @@ struct SettingsView: View {
     @ObservedObject var cloud = Cloud.shared
     @State private var confirmReset = false
     @State private var showAdmin = false
+    @State private var showPrivacy = false
     var body: some View {
         ZStack {
             Color.black.opacity(0.4).onTapGesture { app.showSettings = false }
@@ -1183,6 +1184,7 @@ struct SettingsView: View {
                 SettingsRow(title: "Fuentes de guía") { app.showSettings = false; app.showSources = true }
                 SettingsRow(title: "Volver a la lista predeterminada de canales") { confirmReset = true }
                 if cloud.isAdmin { SettingsRow(title: "Administrar cuentas") { showAdmin = true } }
+                SettingsRow(title: "Política de privacidad") { showPrivacy = true }
                 Divider().opacity(0.4)
                 GoogleAccountRow()
                 HStack { Spacer(); Button("Listo") { app.showSettings = false }.keyboardShortcut(.defaultAction) }
@@ -1192,6 +1194,7 @@ struct SettingsView: View {
             .glass(26, dark: 0.45)
         }
         .sheet(isPresented: $showAdmin) { AdminAccountsView() }
+        .sheet(isPresented: $showPrivacy) { PrivacyView() }
         .alert("¿Volver a la lista predeterminada?", isPresented: $confirmReset) {
             Button("Volver", role: .destructive) { app.showSettings = false; app.resetToDefault() }
             Button("Cancelar", role: .cancel) {}
@@ -1201,6 +1204,23 @@ struct SettingsView: View {
     }
 }
 
+
+/// The privacy policy (same text as tvod.vercel.app/privacidad and the Android app).
+struct PrivacyView: View {
+    @Environment(\.dismiss) private var dismiss
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("Política de privacidad").font(.system(size: 20, weight: .bold))
+            ScrollView {
+                Text(privacyText.trimmingCharacters(in: .whitespacesAndNewlines))
+                    .font(.system(size: 13)).lineSpacing(3).textSelection(.enabled)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            HStack { Spacer(); Button("Cerrar") { dismiss() }.keyboardShortcut(.defaultAction) }
+        }
+        .padding(24).frame(width: 600, height: 560)
+    }
+}
 
 /// Administrator only: Google accounts that get the TV server already filled in when they sign in.
 struct AdminAccountsView: View {
@@ -1287,6 +1307,7 @@ struct AdminAccountsView: View {
 struct GoogleAccountRow: View {
     @ObservedObject var cloud = Cloud.shared
     @State private var message: String?
+    @State private var confirmDelete = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -1300,6 +1321,7 @@ struct GoogleAccountRow: View {
                         cloud.syncNow { e in message = e.map { "No se pudo sincronizar: \($0)" } ?? "Sincronizado" }
                     }
                     Button("Cerrar sesión") { cloud.signOut(); message = "Sesión cerrada. Tus listas siguen en este Mac." }
+                    Button("Borrar mis datos de la nube…") { confirmDelete = true }
                 }
             } else {
                 Button(cloud.busy ? "Conectando…" : "Iniciar sesión con Google") {
@@ -1309,6 +1331,15 @@ struct GoogleAccountRow: View {
                     .font(.system(size: 13)).foregroundColor(Theme.muted).fixedSize(horizontal: false, vertical: true)
             }
             if let m = message { Text(m).font(.system(size: 13)).foregroundColor(Theme.muted) }
+        }
+        .alert("¿Borrar tus datos de la nube?", isPresented: $confirmDelete) {
+            Button("Borrar definitivamente", role: .destructive) {
+                message = "Borrando…"
+                cloud.deleteMyData { e in message = e.map { "No se pudo borrar: \($0)" } ?? "Tus datos de la nube fueron borrados y la sesión se cerró." }
+            }
+            Button("Cancelar", role: .cancel) {}
+        } message: {
+            Text("Se eliminan tu lista, historial, datos del servicio, Roku vinculados y tu cuenta en TVOD. Lo guardado en este Mac se mantiene.")
         }
     }
 }

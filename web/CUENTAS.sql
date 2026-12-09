@@ -43,3 +43,17 @@ create or replace function public.keepalive() returns text
 language sql stable security definer set search_path = public
 as $$ select case when exists (select 1 from public.user_data limit 1) then 'ok' else 'ok.' end $$;
 grant execute on function public.keepalive() to anon, authenticated;
+
+-- "Borrar mis datos de la nube" (Configuración → Cuenta de Google): cada persona borra lo suyo y su cuenta.
+create or replace function public.delete_my_data() returns boolean
+language plpgsql security definer set search_path = public, auth as $$
+declare me uuid := auth.uid();
+begin
+  if me is null then return false; end if;
+  delete from public.user_data where user_id = me;
+  delete from public.roku_links where user_id = me;
+  delete from auth.users where id = me;
+  return true;
+end $$;
+revoke all on function public.delete_my_data() from public;
+grant execute on function public.delete_my_data() to authenticated;

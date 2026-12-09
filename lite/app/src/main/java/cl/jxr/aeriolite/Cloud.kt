@@ -204,6 +204,22 @@ class Cloud(private val prefs: SharedPreferences, private val onRemoteApplied: (
         }
     }
 
+    /** "Borrar mis datos de la nube": the account's row, its Roku links and the account itself; then signs out here. */
+    fun deleteMyData(done: (String?) -> Unit) {
+        if (!signedIn || !configured) { done("Primero inicia sesión con Google."); return }
+        io.execute {
+            val err = try {
+                val r = post("/rest/v1/rpc/delete_my_data", JSONObject(), null).trim()
+                if (r == "true") null else "La nube no confirmó el borrado."
+            } catch (e: Exception) {
+                val t = e.message.orEmpty()
+                if (t.contains("delete_my_data") || t.contains("404") || t.contains("PGRST")) "Falta preparar la nube (las líneas de CUENTAS.sql)." else t
+            }
+            if (err == null) signOut()
+            done(err)
+        }
+    }
+
     private fun markDirty() {
         dirty = true
         prefs.edit().putBoolean("cloud_dirty", true).apply()

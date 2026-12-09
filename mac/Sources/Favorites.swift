@@ -640,6 +640,7 @@ struct OnboardingView: View {
     @State private var pass = ""
     @State private var message: String?
     @State private var checking = false
+    @State private var showPrivacy = false
 
     var body: some View {
         ZStack {
@@ -672,6 +673,8 @@ struct OnboardingView: View {
                     }.buttonStyle(.plain).disabled(cloud.busy)
                     Button("Continuar sin cuenta") { app.onboarding = .account }
                         .buttonStyle(.plain).foregroundColor(Theme.muted).font(.system(size: 15))
+                    Button("Al iniciar sesión aceptas la política de privacidad") { showPrivacy = true }
+                        .buttonStyle(.plain).foregroundColor(Theme.hint).font(.system(size: 12))
                 } else {
                     Text("Escribe los datos de tu servicio de TV (servidor, usuario y clave).")
                         .font(.system(size: 16)).foregroundColor(Theme.muted).multilineTextAlignment(.center)
@@ -690,6 +693,7 @@ struct OnboardingView: View {
             .frame(width: 480)
             .padding(36).glass(26, dark: 0.45)
         }
+        .sheet(isPresented: $showPrivacy) { PrivacyView() }
         .onAppear {
             if let a = Store.load("xtream", XtreamAccount.self) { server = a.base; user = a.user; pass = a.pass }
         }

@@ -51,6 +51,7 @@ import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ListView
 import android.widget.ProgressBar
+import android.widget.ScrollView
 import android.widget.SeekBar
 import android.widget.TextView
 import android.widget.Toast
@@ -2701,8 +2702,13 @@ class MainActivity : Activity() {
 
     private fun showOnboarding() {
         onboardingPending = true
-        showPicker("TVOD\nInicia sesión con Google para tener tus canales, lo que estás viendo y Ver más tarde iguales en todos tus equipos.",
-            listOf("Iniciar sesión con Google", "Continuar sin cuenta"), -1) { pick ->
+        showPicker("TVOD\nInicia sesión con Google para tener tus canales, lo que estás viendo y Ver más tarde iguales en todos tus equipos.\nAl iniciar sesión aceptas la política de privacidad.",
+            listOf("Iniciar sesión con Google", "Continuar sin cuenta", "Ver política de privacidad"), -1) { pick ->
+            if (pick == 2) {
+                main.post { showPrivacy() }
+                main.postDelayed({ if (onboardingPending && pickerLayer.visibility != View.VISIBLE) showOnboarding() }, 400)
+                return@showPicker
+            }
             if (pick == 1) { showAccount("Escribe los datos de tu servicio de TV (servidor, usuario y clave)."); return@showPicker }
             cloud.signIn(this) { error ->
                 when {
@@ -4241,7 +4247,10 @@ class MainActivity : Activity() {
             "Editar este canal" + (channels.getOrNull(current)?.let { ":  ${it.name}" } ?: ""),
             "Volver a la lista predeterminada de canales",
             "Vincular un Roku",
-        ) + (if (cloud.isAdmin) listOf("Administrar cuentas") else emptyList()) + (if (isTv) listOf("Quitar rayas con VLC (entrelazado):  ${vlcDeintNames[prefs.getInt("vlc_deint", 0).coerceIn(0, 2)]}") else emptyList()), -1) { pick ->
+        ) + (if (cloud.isAdmin) listOf("Administrar cuentas") else emptyList()) + (if (isTv) listOf("Quitar rayas con VLC (entrelazado):  ${vlcDeintNames[prefs.getInt("vlc_deint", 0).coerceIn(0, 2)]}") else emptyList()) +
+            listOf("Política de privacidad"), -1) { pick ->
+            val privacyIndex = 10 + (if (cloud.isAdmin) 1 else 0) + (if (isTv) 1 else 0)
+            if (pick == privacyIndex) { main.post { showPrivacy() }; return@showPicker }
             when (pick) {
                 4 -> openGoogleAccount()
                 5 -> toggleStats()
@@ -4272,6 +4281,24 @@ class MainActivity : Activity() {
                 11 -> main.post { vlcDeintMenu() }
             }
         }
+    }
+
+    /** The privacy policy, scrollable (also with the TV remote). Same text as tvod.vercel.app/privacidad. */
+    private fun showPrivacy() {
+        val body = TextView(this).apply {
+            text = PRIVACY_TEXT.trim()
+            setTextColor(Color.WHITE)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, if (isTv) 17f else 15f)
+            setLineSpacing(0f, 1.2f)
+            setPadding(dp(22), dp(8), dp(22), dp(8))
+        }
+        val scroll = ScrollView(this).apply { addView(body); isFocusable = true; isFocusableInTouchMode = true }
+        android.app.AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+            .setTitle("Política de privacidad")
+            .setView(scroll)
+            .setPositiveButton("Cerrar", null)
+            .show()
+        scroll.requestFocus()
     }
 
     private fun vlcDeintMenu() {
@@ -4361,8 +4388,17 @@ class MainActivity : Activity() {
             return
         }
         showPicker("Cuenta de Google\n${cloud.email}\n${cloud.status}",
-            listOf("Sincronizar ahora", "Cerrar sesión"), -1) { pick ->
+            listOf("Sincronizar ahora", "Cerrar sesión", "Borrar mis datos de la nube", "Política de privacidad"), -1) { pick ->
             when (pick) {
+                2 -> main.post {
+                    showPicker("¿Borrar tus datos de la nube?\nSe eliminan tu lista, historial, datos del servicio, Roku vinculados y tu cuenta en TVOD. Lo guardado en este equipo se mantiene.",
+                        listOf("Borrar definitivamente", "Cancelar"), -1) { c ->
+                        if (c == 0) cloud.deleteMyData { e -> main.post {
+                            Toast.makeText(this, e?.let { "No se pudo borrar: $it" } ?: "Tus datos de la nube fueron borrados y la sesión se cerró.", Toast.LENGTH_LONG).show()
+                        } }
+                    }
+                }
+                3 -> main.post { showPrivacy() }
                 0 -> cloud.syncNow { e -> Toast.makeText(this, e?.let { "No se pudo sincronizar: $it" } ?: "Sincronizado", Toast.LENGTH_LONG).show() }
                 1 -> {
                     cloud.signOut()

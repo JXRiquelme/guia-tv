@@ -392,6 +392,25 @@ final class Cloud: NSObject, ObservableObject, ASWebAuthenticationPresentationCo
 
     // MARK: Administrator: accounts with the server prepared (table "accounts")
 
+    /// "Borrar mis datos de la nube": the account's row, its Roku links and the account itself; then signs out here.
+    func deleteMyData(done: @escaping (String?) -> Void) {
+        guard signedIn, configured else { done("Primero inicia sesión con Google."); return }
+        queue.async {
+            var err: String?
+            do {
+                let r = String(data: try self.request("/rest/v1/rpc/delete_my_data", method: "POST", auth: true, body: Data("{}".utf8)), encoding: .utf8) ?? ""
+                if r.trimmingCharacters(in: .whitespacesAndNewlines) != "true" { err = "La nube no confirmó el borrado." }
+            } catch {
+                let t = error.localizedDescription
+                err = (t.contains("delete_my_data") || t.contains("404") || t.contains("PGRST")) ? "Falta preparar la nube (las líneas de CUENTAS.sql)." : t
+            }
+            DispatchQueue.main.async {
+                if err == nil { self.signOut() }
+                done(err)
+            }
+        }
+    }
+
     static let adminEmail = "jordanriquelmeusa@gmail.com"
     var isAdmin: Bool { signedIn && normEmail(email) == Cloud.adminEmail }
 
