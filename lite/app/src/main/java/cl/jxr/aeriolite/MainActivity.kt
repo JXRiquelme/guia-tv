@@ -907,9 +907,8 @@ class MainActivity : Activity() {
         alt.release()
         altOn = true
         altRetries = 0
-        // two video surfaces can't share the screen: the usual player's one goes away meanwhile
-        // (it covered VLC's picture: only the sound was left)
-        surface.visibility = View.GONE
+        // VLC's picture area sits above the usual player's one, which stays as it is (hiding it and
+        // bringing it back left channels black with sound)
         altLayer.visibility = View.VISIBLE
         val token = playToken
         alt.onPicture = { main.post { if (altOn) { hideStatus(); altRetries = 0 } } }
@@ -923,8 +922,7 @@ class MainActivity : Activity() {
                     if (altRetries > 5) 4_000L else 800L)
             }
         }
-        // a fresh VLC player per channel, attached once its picture area is on screen
-        // (reusing it after the area was hidden left the next channel black, with sound)
+        // a fresh VLC player (and picture area) per channel
         // the server allows one connection: give the previous channel's a moment to close
         altLayer.postDelayed({ if (altOn && token == playToken) alt.play(streamUrl(ch), Net.USER_AGENT, prefs.getInt("vlc_deint", 0)) },
             if (wasAlt) 900L else 600L)
@@ -935,7 +933,6 @@ class MainActivity : Activity() {
         altOn = false
         alt.release()
         if (::altLayer.isInitialized) altLayer.visibility = View.GONE
-        surface.visibility = View.VISIBLE
     }
 
     private fun liveItem(ch: Channel): MediaItem {
