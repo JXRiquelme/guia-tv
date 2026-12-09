@@ -1,0 +1,34 @@
+name: Revisar CORS del proveedor
+# ¿Puede un navegador leer los canales directo? Solo imprime cabeceras CORS y códigos (sin credenciales).
+on: workflow_dispatch
+jobs:
+  revisar:
+    runs-on: ubuntu-latest
+    steps:
+      - env:
+          SRC: ${{ secrets.SERVER_XMLTV_URL }}
+        run: |
+          python3 - <<'PY'
+          import os, urllib.parse, urllib.request
+          u = urllib.parse.urlparse(os.environ["SRC"]); q = dict(urllib.parse.parse_qsl(u.query))
+          base = f"{u.scheme}://{u.netloc}"
+          tests = {
+            "live ts": f"{base}/live/{q['username']}/{q['password']}/13538.ts",
+            "live m3u8": f"{base}/live/{q['username']}/{q['password']}/13538.m3u8",
+            "player_api": f"{base}/player_api.php?username={q['username']}&password={q['password']}",
+          }
+          for name, url in tests.items():
+              for method in ["OPTIONS", "GET"]:
+                  req = urllib.request.Request(url, method=method, headers={"Origin": "https://tvod.vercel.app",
+                        "Access-Control-Request-Method": "GET", "User-Agent": "Mozilla/5.0"})
+                  try:
+                      r = urllib.request.urlopen(req, timeout=20)
+                      h = {k.lower(): v for k, v in r.headers.items()}
+                      body = r.read(200) if method == "GET" else b""
+                      print(name, method, r.status, "ACAO=", h.get("access-control-allow-origin"), "type=", h.get("content-type"), "bytes", len(body))
+                  except urllib.error.HTTPError as e:
+                      h = {k.lower(): v for k, v in e.headers.items()}
+                      print(name, method, "HTTP", e.code, "ACAO=", h.get("access-control-allow-origin"))
+                  except Exception as e:
+                      print(name, method, "error", type(e).__name__)
+          PY
