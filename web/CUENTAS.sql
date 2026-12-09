@@ -12,16 +12,29 @@ create table if not exists public.accounts (
 
 alter table public.accounts enable row level security;
 
+-- Gmail ignora puntos y mayúsculas: jordan.riquelmeusa@ y jordanriquelmeusa@ son el mismo correo.
+create or replace function public.norm_email(e text) returns text
+language sql immutable as $$
+  select case
+    when split_part(lower(trim(e)), '@', 2) in ('gmail.com', 'googlemail.com')
+      then replace(split_part(split_part(lower(trim(e)), '@', 1), '+', 1), '.', '') || '@gmail.com'
+    else lower(trim(e))
+  end
+$$;
+
+-- correos ya guardados con puntos quedan en su forma normal
+update public.accounts set email = public.norm_email(email) where email <> public.norm_email(email);
+
 drop policy if exists "admin todo" on public.accounts;
 create policy "admin todo" on public.accounts
   for all to authenticated
-  using (lower(auth.jwt() ->> 'email') = 'jordanriquelmeusa@gmail.com')
-  with check (lower(auth.jwt() ->> 'email') = 'jordanriquelmeusa@gmail.com');
+  using (public.norm_email(auth.jwt() ->> 'email') = 'jordanriquelmeusa@gmail.com')
+  with check (public.norm_email(auth.jwt() ->> 'email') = 'jordanriquelmeusa@gmail.com');
 
 drop policy if exists "cada uno ve la suya" on public.accounts;
 create policy "cada uno ve la suya" on public.accounts
   for select to authenticated
-  using (email = lower(auth.jwt() ->> 'email'));
+  using (email = public.norm_email(auth.jwt() ->> 'email'));
 
 grant select, insert, update, delete on public.accounts to authenticated;
 

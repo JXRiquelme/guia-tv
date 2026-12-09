@@ -147,10 +147,20 @@ final class Cloud: NSObject, ObservableObject, ASWebAuthenticationPresentationCo
         try push()
     }
 
+    /// Gmail ignores dots and letter case: jordan.riquelmeusa@ and jordanriquelmeusa@ are the same mailbox.
+    private func normEmail(_ e: String?) -> String {
+        let m = (e ?? "").trimmingCharacters(in: .whitespaces).lowercased()
+        guard let at = m.lastIndex(of: "@") else { return m }
+        let dom = String(m[m.index(after: at)...])
+        guard dom == "gmail.com" || dom == "googlemail.com" else { return m }
+        let local = String(m[..<at]).split(separator: "+", maxSplits: 1, omittingEmptySubsequences: false).first.map(String.init) ?? ""
+        return local.replacingOccurrences(of: ".", with: "") + "@gmail.com"
+    }
+
     /// No server login yet: the one the administrator prepared for this Google account (table
     /// "accounts"), so the person isn't asked for it.
     private func applyPreload() {
-        guard let rows = try? json(request("/rest/v1/accounts?select=xtream&limit=1&email=eq." + ((d.string(forKey: "cloud_email") ?? "").lowercased().addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? ""), method: "GET", auth: true)) as? [[String: Any]],
+        guard let rows = try? json(request("/rest/v1/accounts?select=xtream&limit=1&email=eq." + (normEmail(d.string(forKey: "cloud_email")).addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? ""), method: "GET", auth: true)) as? [[String: Any]],
               let x = rows.first?["xtream"] as? [String: Any] else { return }
         let a = XtreamAccount(base: (x["base"] as? String ?? "").trimmingCharacters(in: CharacterSet(charactersIn: "/")),
                               user: x["user"] as? String ?? "", pass: x["pass"] as? String ?? "")

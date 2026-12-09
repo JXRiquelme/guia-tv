@@ -4546,18 +4546,11 @@ class MainActivity : Activity() {
     private fun onBack() {
         when {
             pickerLayer.visibility == View.VISIBLE -> closePicker()
+            account.visibility == View.VISIBLE -> closeAccount()
             ::more.isInitialized && more.visibility == View.VISIBLE -> moreBack()
             epgBox.visibility == View.VISIBLE && !portrait -> closeEpg()
             portrait && guideCollapsed && vod == null && browser.visibility != View.VISIBLE && panel.visibility != View.VISIBLE -> expandGuide()
             filterBox.visibility == View.VISIBLE -> closeFilter()
-            account.visibility == View.VISIBLE -> {
-                account.visibility = View.GONE
-                hideKeyboard()
-                if (browser.visibility != View.VISIBLE && vod == null) {
-                    if (player?.isPlaying != true) play(current)
-                    root.requestFocus()
-                }
-            }
             panel.visibility == View.VISIBLE && panelSearch.visibility == View.VISIBLE -> closePanelSearch()
             panel.visibility == View.VISIBLE -> {
                 hidePanel()
@@ -5073,8 +5066,30 @@ class MainActivity : Activity() {
         accMessage.text = message ?: if (playlistAccount != null)
             "Tu lista ya trae la cuenta; lo que escribas aquí solo se usa si la quitas de la lista."
         else "Para ver películas y series escribe tu cuenta Xtream (se guarda solo en este equipo)."
+        fitAccount()
         account.visibility = View.VISIBLE
+        updateBackdrop()
         (if (accUser.text.isEmpty()) accUser else accServer).requestFocus()
+    }
+
+    /** Leaves the account form without saving (back gesture or "Cancelar"). */
+    private fun closeAccount() {
+        account.visibility = View.GONE
+        hideKeyboard()
+        updateBackdrop()
+        if (onboardingPending) return
+        if (browser.visibility != View.VISIBLE && vod == null) {
+            if (player?.isPlaying != true) play(current)
+            root.requestFocus()
+        }
+    }
+
+    /** Fits the form to narrow phone screens (it was wider than the screen and got cut off). */
+    private fun fitAccount() {
+        val w = minOf(dp(560), resources.displayMetrics.widthPixels - dp(36 * 2 + 32))
+        for (v in listOf(accMessage, accServer, accUser, accPass)) {
+            v.layoutParams = (v.layoutParams as LinearLayout.LayoutParams).apply { width = w }
+        }
     }
 
     private fun saveAccount() {
@@ -5184,6 +5199,12 @@ class MainActivity : Activity() {
         inputType = InputType.TYPE_CLASS_TEXT or
             if (password) InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD else InputType.TYPE_TEXT_VARIATION_URI
         imeOptions = EditorInfo.IME_ACTION_NEXT
+        // dark field with a yellow edge when focused (the system's default was white on white on some phones)
+        background = StateListDrawable().apply {
+            addState(intArrayOf(android.R.attr.state_focused), GradientDrawable().apply { setColor(0x33FFFFFF); cornerRadius = dp(10).toFloat(); setStroke(dp(2), ACCENT) })
+            addState(intArrayOf(), GradientDrawable().apply { setColor(0x22FFFFFF); cornerRadius = dp(10).toFloat() })
+        }
+        setPadding(dp(14), dp(10), dp(14), dp(10))
     }
 
     private fun styledList() = ListView(this).apply {
@@ -6053,11 +6074,18 @@ class MainActivity : Activity() {
             setOnEditorActionListener { _, _, _ -> saveAccount(); true }
         }
         account.addView(accServer, LinearLayout.LayoutParams(dp(560), -2))
-        account.addView(accUser, LinearLayout.LayoutParams(dp(560), -2))
-        account.addView(accPass, LinearLayout.LayoutParams(dp(560), -2))
-        account.addView(Button(this).apply {
-            this.text = "Guardar"
-            setOnClickListener { saveAccount() }
+        account.addView(accUser, LinearLayout.LayoutParams(dp(560), -2).apply { topMargin = dp(10) })
+        account.addView(accPass, LinearLayout.LayoutParams(dp(560), -2).apply { topMargin = dp(10) })
+        account.addView(LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            addView(Button(this@MainActivity).apply {
+                this.text = "Cancelar"
+                setOnClickListener { closeAccount() }
+            })
+            addView(Button(this@MainActivity).apply {
+                this.text = "Guardar"
+                setOnClickListener { saveAccount() }
+            }, LinearLayout.LayoutParams(-2, -2).apply { leftMargin = dp(12) })
         }, LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(14) })
         root.addView(account, FrameLayout.LayoutParams(-2, -2, Gravity.CENTER))
 

@@ -32,6 +32,15 @@ import java.util.concurrent.Executors
  */
 const val ADMIN_EMAIL = "jordanriquelmeusa@gmail.com"
 
+/** Gmail ignores dots and letter case: jordan.riquelmeusa@ and jordanriquelmeusa@ are the same mailbox. */
+fun normEmail(e: String?): String {
+    val m = (e ?: "").trim().lowercase()
+    val at = m.lastIndexOf('@')
+    if (at < 0) return m
+    val dom = m.substring(at + 1)
+    return if (dom == "gmail.com" || dom == "googlemail.com") m.substring(0, at).substringBefore('+').replace(".", "") + "@gmail.com" else m
+}
+
 class Cloud(private val prefs: SharedPreferences, private val onRemoteApplied: () -> Unit) {
 
     val configured get() = BuildConfig.SUPABASE_URL.isNotEmpty() && BuildConfig.SUPABASE_KEY.isNotEmpty()
@@ -244,7 +253,7 @@ class Cloud(private val prefs: SharedPreferences, private val onRemoteApplied: (
     // ------------------------------------------------------------ accounts prepared by the administrator
 
     /** The administrator's Google account: manages which accounts come with a server login ready. */
-    val isAdmin get() = signedIn && email.equals(ADMIN_EMAIL, ignoreCase = true)
+    val isAdmin get() = signedIn && normEmail(email) == ADMIN_EMAIL
 
     /**
      * No server login on this device yet: the one the administrator prepared for this Google
@@ -253,7 +262,7 @@ class Cloud(private val prefs: SharedPreferences, private val onRemoteApplied: (
     private fun applyPreload() {
         if (!prefs.getString("xt_server", "").isNullOrEmpty()) return
         try {
-            val a = JSONArray(get("/rest/v1/accounts?select=xtream&limit=1&email=eq." + java.net.URLEncoder.encode((email ?: "").lowercase(), "UTF-8")))
+            val a = JSONArray(get("/rest/v1/accounts?select=xtream&limit=1&email=eq." + java.net.URLEncoder.encode(normEmail(email), "UTF-8")))
             val x = a.optJSONObject(0)?.optJSONObject("xtream") ?: return
             if (!x.optString("base").startsWith("http")) return
             prefs.edit().putString("xt_server", x.optString("base").trimEnd('/'))
@@ -281,7 +290,7 @@ class Cloud(private val prefs: SharedPreferences, private val onRemoteApplied: (
 
     fun saveAccount(a: AdminAccount, done: (String?) -> Unit) = io.execute {
         try {
-            val body = JSONObject().put("email", a.email.trim().lowercase()).put("note", a.note)
+            val body = JSONObject().put("email", normEmail(a.email)).put("note", a.note)
                 .put("xtream", JSONObject().put("base", a.base.trim().trimEnd('/')).put("user", a.user.trim()).put("pass", a.pass.trim()))
             post("/rest/v1/accounts", body, "resolution=merge-duplicates,return=minimal")
             done(null)
@@ -290,7 +299,7 @@ class Cloud(private val prefs: SharedPreferences, private val onRemoteApplied: (
 
     fun deleteAccount(email: String, done: (String?) -> Unit) = io.execute {
         try {
-            val c = open("/rest/v1/accounts?email=eq." + java.net.URLEncoder.encode(email.lowercase(), "UTF-8"), "DELETE", auth = true)
+            val c = open("/rest/v1/accounts?email=eq." + java.net.URLEncoder.encode(email, "UTF-8"), "DELETE", auth = true)
             val code = c.responseCode
             c.disconnect()
             done(if (code in 200..299) null else "No se pudo borrar ($code)")

@@ -33,7 +33,14 @@
   const api = (q) => `${base()}/player_api.php?username=${encodeURIComponent(acc.user)}&password=${encodeURIComponent(acc.pass)}${q}`;
   const streamUrl = (sid) => `${base()}/live/${encodeURIComponent(acc.user)}/${encodeURIComponent(acc.pass)}/${sid}.ts`;
   const hhmm = (s) => new Date(s * 1000).toLocaleTimeString("es-CL", { hour: "2-digit", minute: "2-digit" });
-  const isAdmin = () => session && (session.user.email || "").toLowerCase() === C.adminEmail;
+  // Gmail ignores dots and letter case: jordan.riquelmeusa@ and jordanriquelmeusa@ are the same mailbox
+  const normEmail = (e) => {
+    const m = (e || "").trim().toLowerCase(), at = m.lastIndexOf("@");
+    if (at < 0) return m;
+    const dom = m.slice(at + 1);
+    return dom === "gmail.com" || dom === "googlemail.com" ? m.slice(0, at).split("+")[0].replace(/\./g, "") + "@gmail.com" : m;
+  };
+  const isAdmin = () => session && normEmail(session.user.email) === C.adminEmail;
   const fallbackLogo = (name, logo) => {
     const n = (name || "").toLowerCase();
     for (const k of ["premiere", "cinema", "comedy", "crime", "reality"]) if (n.includes("universal " + k)) return `https://raw.githubusercontent.com/JXRiquelme/guia-tv/main/logos/universal-${k}.png`;
@@ -102,7 +109,7 @@
     acc = validAcc(row.xtream) ? row.xtream : null;
     if (!acc) {
       // prepared by the administrator for this Google account? then nothing is asked
-      const p = await sb.from("accounts").select("xtream").eq("email", (session.user.email || "").toLowerCase()).limit(1);
+      const p = await sb.from("accounts").select("xtream").eq("email", normEmail(session.user.email)).limit(1);
       const x = p.data && p.data[0] && p.data[0].xtream;
       if (validAcc(x)) { acc = { base: x.base.replace(/\/+$/, ""), user: x.user, pass: x.pass }; await saveRow({ xtream: acc }); }
     }
@@ -496,7 +503,7 @@
   $("#adminForm").addEventListener("submit", async (e) => {
     e.preventDefault();
     const f = e.target;
-    const rec = { email: f.email.value.trim().toLowerCase(), note: f.note.value.trim(),
+    const rec = { email: normEmail(f.email.value), note: f.note.value.trim(),
       xtream: { base: f.base.value.trim().replace(/\/+$/, ""), user: f.user.value.trim(), pass: f.pass.value.trim() } };
     const r = await sb.from("accounts").upsert(rec, { onConflict: "email" });
     toast(r.error ? "No se pudo guardar: " + r.error.message : "Cuenta guardada.");
