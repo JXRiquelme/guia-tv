@@ -1,0 +1,30 @@
+name: Mantener Supabase activo
+
+# Los proyectos gratuitos de Supabase se pausan tras 7 días sin uso.
+# Esta consulta liviana cada 2 días cuenta como actividad.
+on:
+  schedule:
+    - cron: "17 11 */2 * *"
+  workflow_dispatch:
+
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Consultar la base
+        run: |
+          URL=$(grep -E '^supabase_url' lite/cloud.properties | cut -d= -f2- | tr -d ' ')
+          KEY=$(grep -E '^supabase_key' lite/cloud.properties | cut -d= -f2- | tr -d ' ')
+          for i in 1 2 3; do
+            code=$(curl -s -o out.txt -w '%{http_code}' -X POST "$URL/rest/v1/rpc/keepalive" \
+              -H "apikey: $KEY" -H "Content-Type: application/json" -d '{}')
+            echo "Respuesta $code: $(head -c 80 out.txt)"
+            [ "$code" = "200" ] && exit 0
+            # sin la función creada todavía, cualquier consulta sirve igual
+            code=$(curl -s -o /dev/null -w '%{http_code}' "$URL/rest/v1/accounts?select=email&limit=1" -H "apikey: $KEY")
+            echo "Respuesta alternativa $code"
+            [ "$code" -lt 500 ] && exit 0
+            sleep 30
+          done
+          exit 1

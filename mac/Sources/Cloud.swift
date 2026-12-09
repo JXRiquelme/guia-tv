@@ -126,6 +126,7 @@ final class Cloud: NSObject, ObservableObject, ASWebAuthenticationPresentationCo
     }
 
     private func pullOrPush() throws {
+        if Store.load("xtream", XtreamAccount.self) == nil { applyPreload() }
         // cheap check first: only the date of the last save
         if !dirty {
             let head = try json(request("/rest/v1/user_data?select=updated_at", method: "GET", auth: true)) as? [[String: Any]]
@@ -142,7 +143,21 @@ final class Cloud: NSObject, ObservableObject, ASWebAuthenticationPresentationCo
 
     private func firstSync() throws {
         if let r = try fetch() { apply(merge(r)) }
+        applyPreload()
         try push()
+    }
+
+    /// No server login yet: the one the administrator prepared for this Google account (table
+    /// "accounts"), so the person isn't asked for it.
+    private func applyPreload() {
+        guard let rows = try? json(request("/rest/v1/accounts?select=xtream&limit=1&email=eq." + ((d.string(forKey: "cloud_email") ?? "").lowercased().addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? ""), method: "GET", auth: true)) as? [[String: Any]],
+              let x = rows.first?["xtream"] as? [String: Any] else { return }
+        let a = XtreamAccount(base: (x["base"] as? String ?? "").trimmingCharacters(in: CharacterSet(charactersIn: "/")),
+                              user: x["user"] as? String ?? "", pass: x["pass"] as? String ?? "")
+        guard a.valid else { return }
+        DispatchQueue.main.async {
+            if Store.load("xtream", XtreamAccount.self) == nil { Store.save("xtream", a, sync: true) }
+        }
     }
 
     /// The account's table may not have the newer columns yet ("Mis canales", server login, guide):

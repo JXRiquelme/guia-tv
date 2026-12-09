@@ -30,6 +30,8 @@ import java.util.concurrent.Executors
  * Local-first: everything keeps working offline. Each local change is pushed a moment later; when
  * the app opens or comes back, the cloud copy wins if another device saved after us.
  */
+const val ADMIN_EMAIL = "jordanriquelmeusa@gmail.com"
+
 class Cloud(private val prefs: SharedPreferences, private val onRemoteApplied: () -> Unit) {
 
     val configured get() = BuildConfig.SUPABASE_URL.isNotEmpty() && BuildConfig.SUPABASE_KEY.isNotEmpty()
@@ -214,6 +216,7 @@ class Cloud(private val prefs: SharedPreferences, private val onRemoteApplied: (
     fun stopWatching() = main.removeCallbacks(poll)
 
     private fun pullOrPush() {
+        applyPreload()
         // cheap check first: only the date of the last save
         if (!dirty) {
             val head = JSONArray(get("/rest/v1/user_data?select=updated_at"))
@@ -234,7 +237,64 @@ class Cloud(private val prefs: SharedPreferences, private val onRemoteApplied: (
     private fun firstSync() {
         val remote = fetch()
         if (remote != null) apply(merge(remote))
+        applyPreload()
         push()
+    }
+
+    // ------------------------------------------------------------ accounts prepared by the administrator
+
+    /** The administrator's Google account: manages which accounts come with a server login ready. */
+    val isAdmin get() = signedIn && email.equals(ADMIN_EMAIL, ignoreCase = true)
+
+    /**
+     * No server login on this device yet: the one the administrator prepared for this Google
+     * account (table "accounts"), if there is one, so the person isn't asked for it.
+     */
+    private fun applyPreload() {
+        if (!prefs.getString("xt_server", "").isNullOrEmpty()) return
+        try {
+            val a = JSONArray(get("/rest/v1/accounts?select=xtream&limit=1&email=eq." + java.net.URLEncoder.encode((email ?: "").lowercase(), "UTF-8")))
+            val x = a.optJSONObject(0)?.optJSONObject("xtream") ?: return
+            if (!x.optString("base").startsWith("http")) return
+            prefs.edit().putString("xt_server", x.optString("base").trimEnd('/'))
+                .putString("xt_user", x.optString("user")).putString("xt_pass", x.optString("pass")).apply()
+            dirty = true
+        } catch (_: Exception) { }
+    }
+
+    data class AdminAccount(val email: String, val base: String, val user: String, val pass: String, val note: String)
+
+    /** Administrator: the accounts with a prepared login. */
+    fun listAccounts(done: (List<AdminAccount>?, String?) -> Unit) = io.execute {
+        try {
+            val a = JSONArray(get("/rest/v1/accounts?select=email,xtream,note&order=email"))
+            val out = (0 until a.length()).mapNotNull { i ->
+                val o = a.optJSONObject(i) ?: return@mapNotNull null
+                val x = o.optJSONObject("xtream") ?: JSONObject()
+                AdminAccount(o.optString("email"), x.optString("base"), x.optString("user"), x.optString("pass"), o.optString("note"))
+            }
+            done(out, null)
+        } catch (e: Exception) {
+            done(null, if (e.message.orEmpty().contains("accounts")) "Falta crear la tabla de cuentas en Supabase." else "No se pudo leer: ${e.message}")
+        }
+    }
+
+    fun saveAccount(a: AdminAccount, done: (String?) -> Unit) = io.execute {
+        try {
+            val body = JSONObject().put("email", a.email.trim().lowercase()).put("note", a.note)
+                .put("xtream", JSONObject().put("base", a.base.trim().trimEnd('/')).put("user", a.user.trim()).put("pass", a.pass.trim()))
+            post("/rest/v1/accounts", body, "resolution=merge-duplicates,return=minimal")
+            done(null)
+        } catch (e: Exception) { done("No se pudo guardar: ${e.message}") }
+    }
+
+    fun deleteAccount(email: String, done: (String?) -> Unit) = io.execute {
+        try {
+            val c = open("/rest/v1/accounts?email=eq." + java.net.URLEncoder.encode(email.lowercase(), "UTF-8"), "DELETE", auth = true)
+            val code = c.responseCode
+            c.disconnect()
+            done(if (code in 200..299) null else "No se pudo borrar ($code)")
+        } catch (e: Exception) { done("No se pudo borrar: ${e.message}") }
     }
 
     private fun fetch(): JSONObject? {

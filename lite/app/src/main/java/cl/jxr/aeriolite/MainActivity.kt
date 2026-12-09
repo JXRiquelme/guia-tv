@@ -2707,11 +2707,22 @@ class MainActivity : Activity() {
             cloud.signIn(this) { error ->
                 when {
                     error != null -> { Toast.makeText(this, error, Toast.LENGTH_LONG).show(); main.post { showOnboarding() } }
-                    cloud.signedIn -> main.postDelayed({
-                        // the account already has the server's login (from another device)? straight in
-                        if (xtream() != null) finishOnboarding()
-                        else showAccount("Escribe los datos de tu servicio de TV. Se guardan en tu cuenta para tus otros equipos.")
-                    }, 400)
+                    cloud.signedIn -> {
+                        // the account already has the server's login (from another device, or prepared
+                        // by the administrator)? straight in. The first sync takes a few seconds.
+                        showStatus("Revisando tu cuenta…")
+                        var waited = 0
+                        val check = object : Runnable {
+                            override fun run() {
+                                if (xtream() != null) { hideStatus(); finishOnboarding(); return }
+                                waited += 500
+                                if (waited < 10_000) { main.postDelayed(this, 500); return }
+                                hideStatus()
+                                showAccount("Escribe los datos de tu servicio de TV. Se guardan en tu cuenta para tus otros equipos.")
+                            }
+                        }
+                        main.postDelayed(check, 500)
+                    }
                     else -> main.post { showOnboarding() }
                 }
             }
@@ -4230,7 +4241,7 @@ class MainActivity : Activity() {
             "Editar este canal" + (channels.getOrNull(current)?.let { ":  ${it.name}" } ?: ""),
             "Volver a la lista predeterminada de canales",
             "Vincular un Roku",
-        ) + (if (isTv) listOf("Quitar rayas con VLC (entrelazado):  ${vlcDeintNames[prefs.getInt("vlc_deint", 0).coerceIn(0, 2)]}") else emptyList()), -1) { pick ->
+        ) + (if (cloud.isAdmin) listOf("Administrar cuentas") else emptyList()) + (if (isTv) listOf("Quitar rayas con VLC (entrelazado):  ${vlcDeintNames[prefs.getInt("vlc_deint", 0).coerceIn(0, 2)]}") else emptyList()), -1) { pick ->
             when (pick) {
                 4 -> openGoogleAccount()
                 5 -> toggleStats()
@@ -4257,11 +4268,65 @@ class MainActivity : Activity() {
                     if (c == 0) resetToDefault()
                 }
                 9 -> linkRoku()
-                10 -> main.post {
-                    showPicker("Quitar rayas con VLC", vlcDeintNames, prefs.getInt("vlc_deint", 0).coerceIn(0, 2)) { c ->
-                        prefs.edit().putInt("vlc_deint", c).apply()
-                        // the channel playing with VLC takes it right away
-                        if (altOn) channels.getOrNull(current)?.let { ch -> alt.play(streamUrl(ch), Net.USER_AGENT, c) }
+                10 -> if (cloud.isAdmin) main.post { openAdmin() } else main.post { vlcDeintMenu() }
+                11 -> main.post { vlcDeintMenu() }
+            }
+        }
+    }
+
+    private fun vlcDeintMenu() {
+        showPicker("Quitar rayas con VLC", vlcDeintNames, prefs.getInt("vlc_deint", 0).coerceIn(0, 2)) { c ->
+            prefs.edit().putInt("vlc_deint", c).apply()
+            // the channel playing with VLC takes it right away
+            if (altOn) channels.getOrNull(current)?.let { ch -> alt.play(streamUrl(ch), Net.USER_AGENT, c) }
+        }
+    }
+
+    // ---------------------------------------------------------------- administrator: prepared accounts
+
+    private fun openAdmin() {
+        showStatus("Cargando cuentas…")
+        cloud.listAccounts { list, err ->
+            main.post {
+                hideStatus()
+                if (list == null) { Toast.makeText(this, err ?: "No se pudo leer.", Toast.LENGTH_LONG).show(); return@post }
+                val labels = list.map { a -> a.email + (if (a.note.isNotEmpty()) "  ·  ${a.note}" else "") + "\n" + a.base.removePrefix("https://").removePrefix("http://") + "  ·  " + a.user } +
+                    "＋ Agregar cuenta"
+                showPicker("Cuentas con servidor precargado\nAl entrar con Google, esos correos no tienen que escribir los datos del servidor.", labels, -1) { i ->
+                    if (i == list.size) main.post { editAdminAccount(null) }
+                    else main.post {
+                        val a = list[i]
+                        showPicker(a.email, listOf("Editar", "Borrar", "Volver"), -1) { c ->
+                            when (c) {
+                                0 -> main.post { editAdminAccount(a) }
+                                1 -> main.post {
+                                    showPicker("¿Borrar ${a.email}?", listOf("Borrar", "Cancelar"), -1) { d ->
+                                        if (d == 0) cloud.deleteAccount(a.email) { e -> main.post { Toast.makeText(this, e ?: "Cuenta borrada.", Toast.LENGTH_SHORT).show(); openAdmin() } }
+                                    }
+                                }
+                                else -> main.post { openAdmin() }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    /** Email, server, user and password, one after the other (the last account's server is suggested). */
+    private fun editAdminAccount(a: Cloud.AdminAccount?) {
+        val x = xtream()
+        askText("Correo de Google", a?.email ?: "", "nombre@gmail.com") { email ->
+            if (!email.contains("@")) { Toast.makeText(this, "Escribe un correo válido.", Toast.LENGTH_LONG).show(); return@askText }
+            askText("Servidor", a?.base ?: x?.base ?: "https://", "https://servidor:puerto") { base ->
+                askText("Usuario del servidor", a?.user ?: "", "") { user ->
+                    askText("Contraseña del servidor", a?.pass ?: "", "") { pass ->
+                        askText("Nota (opcional)", a?.note ?: "", "Ej.: nombre de la persona") { note ->
+                            if (a != null && !a.email.equals(email.trim(), true)) cloud.deleteAccount(a.email) { }
+                            cloud.saveAccount(Cloud.AdminAccount(email, base, user, pass, note)) { e ->
+                                main.post { Toast.makeText(this, e ?: "Cuenta guardada.", Toast.LENGTH_SHORT).show(); openAdmin() }
+                            }
+                        }
                     }
                 }
             }

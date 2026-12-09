@@ -655,9 +655,16 @@ struct OnboardingView: View {
                             if let e = e { message = e; return }
                             guard cloud.signedIn else { return }
                             // the account already has the server's login (from another device)? straight in
-                            DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
-                                if app.xtream() != nil { app.finishOnboarding() } else { app.onboarding = .account }
+                            // (or prepared by the administrator): the first sync takes a few seconds
+                            message = "Revisando tu cuenta…"
+                            func check(_ left: Int) {
+                                DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
+                                    if app.xtream() != nil { message = nil; app.finishOnboarding() }
+                                    else if left > 0 { check(left - 1) }
+                                    else { message = nil; app.onboarding = .account }
+                                }
                             }
+                            check(20)
                         }
                     } label: {
                         Text(cloud.busy ? "Conectando…" : "Iniciar sesión con Google").font(.system(size: 17, weight: .bold))

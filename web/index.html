@@ -1,0 +1,99 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TVOD</title>
+<link rel="icon" href="icon.png">
+<link rel="stylesheet" href="style.css">
+<script src="config.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/mpegts.js@1.8.0/dist/mpegts.min.js"></script>
+<script src="https://accounts.google.com/gsi/client" async defer></script>
+</head>
+<body>
+
+<!-- Inicio: Google o sin cuenta -->
+<section id="welcome" class="screen hidden">
+  <div class="card center">
+    <img src="icon.png" class="logo" alt="">
+    <h1>TVOD</h1>
+    <p class="muted">Inicia sesión con Google para tener tus canales iguales en todos tus equipos.</p>
+    <div id="gbtn"></div>
+    <button id="noAccount" class="link">Continuar sin cuenta</button>
+    <p id="welcomeMsg" class="msg"></p>
+  </div>
+</section>
+
+<!-- Datos del servidor -->
+<section id="account" class="screen hidden">
+  <form id="accountForm" class="card">
+    <h2>Datos de tu servicio de TV</h2>
+    <p class="muted" id="accountHint">Servidor, usuario y contraseña.</p>
+    <label>Servidor<input name="base" placeholder="https://servidor:puerto" required></label>
+    <label>Usuario<input name="user" autocomplete="username" required></label>
+    <label>Contraseña<input name="pass" type="password" autocomplete="current-password" required></label>
+    <div class="row"><button type="submit" class="primary">Conectar</button><button type="button" id="accountCancel">Cancelar</button></div>
+    <p id="accountMsg" class="msg"></p>
+  </form>
+</section>
+
+<!-- Reproductor -->
+<section id="app" class="screen hidden">
+  <header>
+    <nav id="tabs">
+      <button data-tab="live" class="on">Canales</button>
+      <button data-tab="guide">Guía</button>
+      <button data-tab="more">Más canales</button>
+      <button data-tab="admin" id="adminTab" class="hidden">Administrar cuentas</button>
+    </nav>
+    <div class="who"><span id="who"></span><button id="menuBtn" title="Opciones">⚙</button></div>
+  </header>
+  <main>
+    <div id="stage">
+      <div id="videoWrap">
+        <video id="video" controls autoplay playsinline></video>
+        <div id="status" class="hidden"></div>
+      </div>
+      <div id="now">
+        <img id="nowLogo" alt="">
+        <div class="grow">
+          <div id="nowName"></div>
+          <div id="nowProg" class="muted"></div>
+        </div>
+        <select id="optSel" title="Opción del canal"></select>
+        <button id="favBtn" title="Mis canales">☆</button>
+      </div>
+    </div>
+    <aside id="side">
+      <div id="livePane" class="pane"><input id="liveFilter" placeholder="Buscar en mis canales"><ul id="liveList" class="list"></ul></div>
+      <div id="guidePane" class="pane hidden"><div id="guideGrid"></div></div>
+      <div id="morePane" class="pane hidden">
+        <div class="row"><button id="moreBack" class="hidden">‹ Categorías</button><input id="moreFilter" placeholder="Buscar canal"></div>
+        <ul id="moreList" class="list"></ul>
+      </div>
+      <div id="adminPane" class="pane hidden">
+        <p class="muted">Correos de Google con el servidor precargado: al entrar no se les pide servidor, usuario ni contraseña.</p>
+        <form id="adminForm" class="card small">
+          <input name="email" type="email" placeholder="correo@gmail.com" required>
+          <input name="base" placeholder="https://servidor:puerto" required>
+          <input name="user" placeholder="Usuario" required>
+          <input name="pass" placeholder="Contraseña" required>
+          <input name="note" placeholder="Nota (opcional)">
+          <button class="primary">Guardar cuenta</button>
+        </form>
+        <ul id="adminList" class="list"></ul>
+      </div>
+    </aside>
+  </main>
+  <div id="menu" class="hidden">
+    <button data-act="server">Cambiar servidor o usuario</button>
+    <button data-act="default">Volver a la lista predeterminada de canales</button>
+    <button data-act="logout">Cerrar sesión</button>
+  </div>
+</section>
+
+<div id="toast" class="hidden"></div>
+<script src="app.js"></script>
+</body>
+</html>
