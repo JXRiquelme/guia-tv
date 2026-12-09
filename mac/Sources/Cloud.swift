@@ -390,6 +390,53 @@ final class Cloud: NSObject, ObservableObject, ASWebAuthenticationPresentationCo
         return data
     }
 
+    // MARK: Administrator: accounts with the server prepared (table "accounts")
+
+    static let adminEmail = "jordanriquelmeusa@gmail.com"
+    var isAdmin: Bool { signedIn && normEmail(email) == Cloud.adminEmail }
+
+    struct AdminAccount: Identifiable, Equatable {
+        var email = "", base = "https://", user = "", pass = "", note = ""
+        var id: String { email }
+    }
+
+    func listAccounts(done: @escaping ([AdminAccount]?, String?) -> Void) {
+        queue.async {
+            do {
+                let rows = try self.json(self.request("/rest/v1/accounts?select=email,xtream,note&order=email", method: "GET", auth: true)) as? [[String: Any]] ?? []
+                let list = rows.map { o -> AdminAccount in
+                    let x = o["xtream"] as? [String: Any] ?? [:]
+                    return AdminAccount(email: o["email"] as? String ?? "", base: x["base"] as? String ?? "", user: x["user"] as? String ?? "",
+                                        pass: x["pass"] as? String ?? "", note: o["note"] as? String ?? "")
+                }
+                DispatchQueue.main.async { done(list, nil) }
+            } catch { DispatchQueue.main.async { done(nil, error.localizedDescription) } }
+        }
+    }
+
+    func saveAccount(_ a: AdminAccount, done: @escaping (String?) -> Void) {
+        queue.async {
+            do {
+                let body = try JSONSerialization.data(withJSONObject: [[
+                    "email": self.normEmail(a.email), "note": a.note.trimmingCharacters(in: .whitespaces),
+                    "xtream": ["base": a.base.trimmingCharacters(in: .whitespaces).trimmingCharacters(in: CharacterSet(charactersIn: "/")),
+                               "user": a.user.trimmingCharacters(in: .whitespaces), "pass": a.pass.trimmingCharacters(in: .whitespaces)],
+                ]])
+                _ = try self.request("/rest/v1/accounts?on_conflict=email", method: "POST", auth: true, body: body, prefer: "resolution=merge-duplicates,return=minimal")
+                DispatchQueue.main.async { done(nil) }
+            } catch { DispatchQueue.main.async { done(error.localizedDescription) } }
+        }
+    }
+
+    func deleteAccount(_ email: String, done: @escaping (String?) -> Void) {
+        queue.async {
+            do {
+                _ = try self.request("/rest/v1/accounts?email=eq." + (email.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? ""), method: "DELETE", auth: true)
+                DispatchQueue.main.async { done(nil) }
+            } catch { DispatchQueue.main.async { done(error.localizedDescription) } }
+        }
+    }
+
     private func json(_ data: Data) throws -> Any {
         data.isEmpty ? [Any]() : try JSONSerialization.jsonObject(with: data)
     }

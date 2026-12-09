@@ -1152,7 +1152,9 @@ struct AirPlayNotice: View {
 
 struct SettingsView: View {
     @EnvironmentObject var app: AppModel
+    @ObservedObject var cloud = Cloud.shared
     @State private var confirmReset = false
+    @State private var showAdmin = false
     var body: some View {
         ZStack {
             Color.black.opacity(0.4).onTapGesture { app.showSettings = false }
@@ -1180,6 +1182,7 @@ struct SettingsView: View {
                 SettingsRow(title: "Cuenta de películas y series") { app.showSettings = false; app.pendingSeries = false; app.showAccount = true }
                 SettingsRow(title: "Fuentes de guía") { app.showSettings = false; app.showSources = true }
                 SettingsRow(title: "Volver a la lista predeterminada de canales") { confirmReset = true }
+                if cloud.isAdmin { SettingsRow(title: "Administrar cuentas") { showAdmin = true } }
                 Divider().opacity(0.4)
                 GoogleAccountRow()
                 HStack { Spacer(); Button("Listo") { app.showSettings = false }.keyboardShortcut(.defaultAction) }
@@ -1188,6 +1191,7 @@ struct SettingsView: View {
             .padding(26).frame(width: 500)
             .glass(26, dark: 0.45)
         }
+        .sheet(isPresented: $showAdmin) { AdminAccountsView() }
         .alert("¿Volver a la lista predeterminada?", isPresented: $confirmReset) {
             Button("Volver", role: .destructive) { app.showSettings = false; app.resetToDefault() }
             Button("Cancelar", role: .cancel) {}
@@ -1197,6 +1201,87 @@ struct SettingsView: View {
     }
 }
 
+
+/// Administrator only: Google accounts that get the TV server already filled in when they sign in.
+struct AdminAccountsView: View {
+    @Environment(\.dismiss) private var dismiss
+    @State private var list: [Cloud.AdminAccount] = []
+    @State private var message: String? = "Cargando…"
+    @State private var editing: Cloud.AdminAccount?
+    @State private var isNew = false
+    @State private var deleting: Cloud.AdminAccount?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Text("Administrar cuentas").font(.system(size: 20, weight: .bold))
+            Text("Al entrar con Google, estos correos no tienen que escribir los datos del servidor.")
+                .font(.system(size: 13)).foregroundColor(.secondary)
+            if let editing = Binding($editing) {
+                form(editing)
+            } else {
+                List(list) { a in
+                    HStack {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(a.email + (a.note.isEmpty ? "" : "  ·  " + a.note)).font(.system(size: 14, weight: .semibold))
+                            Text(a.base.replacingOccurrences(of: "https://", with: "") + "  ·  " + a.user).font(.system(size: 12)).foregroundColor(.secondary)
+                        }
+                        Spacer()
+                        Button("Editar") { isNew = false; editing = a }
+                        Button("Borrar") { deleting = a }
+                    }.padding(.vertical, 3)
+                }
+                .frame(minHeight: 240)
+                if let m = message { Text(m).font(.system(size: 13)).foregroundColor(.secondary) }
+                HStack {
+                    Button("＋ Agregar cuenta") { isNew = true; editing = Cloud.AdminAccount() }
+                    Spacer()
+                    Button("Cerrar") { dismiss() }.keyboardShortcut(.cancelAction)
+                }
+            }
+        }
+        .padding(24).frame(width: 560)
+        .onAppear(perform: load)
+        .alert("¿Borrar \(deleting?.email ?? "")?", isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } })) {
+            Button("Borrar", role: .destructive) {
+                guard let a = deleting else { return }
+                Cloud.shared.deleteAccount(a.email) { e in message = e.map { "No se pudo borrar: \($0)" }; load() }
+            }
+            Button("Cancelar", role: .cancel) {}
+        }
+    }
+
+    private func form(_ a: Binding<Cloud.AdminAccount>) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            TextField("Correo de Google", text: a.email).disabled(!isNew)
+            TextField("Servidor (https://…)", text: a.base)
+            TextField("Usuario", text: a.user)
+            TextField("Clave", text: a.pass)
+            TextField("Nota (opcional)", text: a.note)
+            if let m = message { Text(m).font(.system(size: 13)).foregroundColor(.secondary) }
+            HStack {
+                Spacer()
+                Button("Cancelar") { editing = nil; message = nil }.keyboardShortcut(.cancelAction)
+                Button("Guardar") {
+                    let v = a.wrappedValue
+                    guard v.email.contains("@"), v.base.hasPrefix("http"), !v.user.isEmpty, !v.pass.isEmpty else {
+                        message = "Completa correo, servidor (https://…), usuario y clave."; return
+                    }
+                    message = "Guardando…"
+                    Cloud.shared.saveAccount(v) { e in
+                        if let e = e { message = "No se pudo guardar: \(e)" } else { editing = nil; load() }
+                    }
+                }.keyboardShortcut(.defaultAction)
+            }
+        }.textFieldStyle(.roundedBorder)
+    }
+
+    private func load() {
+        Cloud.shared.listAccounts { l, e in
+            list = l ?? []
+            message = e.map { "No se pudo leer: \($0)" } ?? (list.isEmpty ? "Todavía no hay cuentas." : nil)
+        }
+    }
+}
 
 /// Google account: Seguir viendo, historial, Ver más tarde y opciones de canales en todos los equipos.
 struct GoogleAccountRow: View {
