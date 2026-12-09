@@ -37,7 +37,7 @@ jobs:
                   if st in (301, 302, 303, 307, 308):
                       url = urllib.parse.urljoin(url, h["location"]); continue
                   break
-              r = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "stream=codec_name,codec_type,field_order,width,height", "-of", "json",
+              r = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "stream=codec_name,codec_type,field_order,width,height,r_frame_rate,avg_frame_rate,profile,level", "-of", "json",
                                   "-user_agent", "Mozilla/5.0", "-rw_timeout", "15000000", url], capture_output=True, text=True, timeout=60)
               try:
                   for s in json.loads(r.stdout).get("streams", []): print("  ", s)
