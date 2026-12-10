@@ -1,0 +1,40 @@
+name: Estado de la cuenta del proveedor
+# Estado, vencimiento y conexiones en uso; y si un canal entrega datos. Sin credenciales en el registro.
+on:
+  workflow_dispatch:
+    inputs:
+      id:
+        default: "784808"
+jobs:
+  revisar:
+    runs-on: ubuntu-latest
+    steps:
+      - env:
+          SRC: ${{ secrets.SERVER_XMLTV_URL }}
+          ID: ${{ inputs.id }}
+        run: |
+          python3 - <<'PY'
+          import os, json, urllib.parse, urllib.request, time, datetime
+          u = urllib.parse.urlparse(os.environ["SRC"]); q = dict(urllib.parse.parse_qsl(u.query))
+          base = f"{u.scheme}://{u.netloc}"
+          try:
+              j = json.load(urllib.request.urlopen(f"{base}/player_api.php?username={q['username']}&password={q['password']}", timeout=20))
+              i = j.get("user_info", {})
+              exp = i.get("exp_date")
+              print("estado:", i.get("status"), "| autorizado:", i.get("auth"),
+                    "| vence:", datetime.datetime.utcfromtimestamp(int(exp)).date() if exp else "-",
+                    "| conexiones en uso:", i.get("active_cons"), "de", i.get("max_connections"))
+          except Exception as e:
+              print("panel no responde:", type(e).__name__, str(e)[:120].replace(q['password'], '***'))
+          t = time.time()
+          try:
+              r = urllib.request.urlopen(urllib.request.Request(f"{base}/live/{q['username']}/{q['password']}/{os.environ['ID']}.ts", headers={"User-Agent": "VLC/3.0.20"}), timeout=20)
+              n = 0
+              while time.time() - t < 8:
+                  b = r.read(65536)
+                  if not b: break
+                  n += len(b)
+              print(f"canal: código {r.status}, {n // 1024} KB en {time.time() - t:.1f} s")
+          except Exception as e:
+              print("canal falla:", type(e).__name__, str(e)[:120].replace(q['password'], '***'))
+          PY
