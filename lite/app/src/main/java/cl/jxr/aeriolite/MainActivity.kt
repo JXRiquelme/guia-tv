@@ -500,6 +500,12 @@ class MainActivity : Activity() {
     private fun startIndex(): Int {
         // Phones/tablets reopen on the last channel watched (with its chosen option);
         // the Android TV build always starts on Canal 13.
+        // TV: the app restarted itself to free a stuck decoder: back on the same channel
+        prefs.getString("resume_channel", null)?.let { name ->
+            prefs.edit().remove("resume_channel").apply()
+            val i = channels.indexOfFirst { it.name == name }
+            if (i >= 0) return i
+        }
         if (!BuildConfig.TV) {
             val last = prefs.getString("last_channel", null)
             if (last != null) {
@@ -1072,6 +1078,31 @@ class MainActivity : Activity() {
             altOverride = (base + 1) % ch.options.size
             if (info.visibility == View.VISIBLE) updateInfo()
         }
+        // TV: when a channel won't start, the player itself may be what's stuck (the chip's
+        // decoder stops answering and then no channel loads). 2nd try: a brand-new player.
+        // 5th try: the app restarts itself on this channel, which frees the chip completely
+        // (at most once every 10 minutes, so a real outage doesn't make it restart over and over).
+        if (isTv && recoverAttempts == 2) {
+            player = null
+            try { p.stop(); p.clearVideoSurface(); p.release() } catch (_: Exception) { }
+            showStatus("Recuperando la señal…")
+            main.postDelayed({
+                if (token == playToken && vod == null && player == null && !altOn) {
+                    val np = ensurePlayer()
+                    applyLanguages(np)
+                    LiveDataSource.generation++
+                    np.setMediaItem(liveItem(ch))
+                    np.prepare()
+                    np.playWhenReady = true
+                    stallSince = SystemClock.elapsedRealtime()
+                }
+            }, 1_200)
+            return
+        }
+        if (isTv && recoverAttempts == 5 && System.currentTimeMillis() - prefs.getLong("restart_at", 0L) > 10 * 60_000L) {
+            restartApp(ch.name)
+            return
+        }
         when {
             recoverAttempts >= 3 * ch.options.size + 3 ->
                 showStatus("Sin señal en ${ch.name}.\nSigue intentando… o prueba otro canal.")
@@ -1086,6 +1117,19 @@ class MainActivity : Activity() {
                 p.playWhenReady = true
             }
         }, if (recoverAttempts > 6) 4_000L else 800L)
+    }
+
+    /** Starts the app again from scratch on [channel] (frees a decoder the chip left stuck). */
+    private fun restartApp(channel: String) {
+        prefs.edit().putString("resume_channel", channel).putLong("restart_at", System.currentTimeMillis()).commit()
+        showStatus("Reiniciando el reproductor…")
+        try { player?.release() } catch (_: Exception) { }
+        player = null
+        val launch = packageManager.getLaunchIntentForPackage(packageName) ?: return
+        launch.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK or android.content.Intent.FLAG_ACTIVITY_CLEAR_TASK)
+        // the new copy starts in a fresh process once this one ends
+        startActivity(launch)
+        main.postDelayed({ Runtime.getRuntime().exit(0) }, 200)
     }
 
     /** Bumped on every new channel/movie so delayed retries of an older one are ignored. */
