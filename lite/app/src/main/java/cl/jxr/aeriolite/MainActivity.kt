@@ -862,7 +862,11 @@ class MainActivity : Activity() {
         // TV: a channel with another playback mode gets a brand-new player, so no decoder of the
         // previous mode stays behind (that could leave every following channel without picture)
         val mode = codecModeOf(ch)
-        val struggled = isTv && player?.let { (it.videoDecoderCounters?.droppedBufferCount ?: 0) > 150 } == true
+        // or after a long time on one channel (after that, the next channels sometimes wouldn't load
+        // until the app was reopened)
+        val struggled = isTv && player?.let {
+            (it.videoDecoderCounters?.droppedBufferCount ?: 0) > 150 || SystemClock.elapsedRealtime() - playerBornAt > 20 * 60_000L
+        } == true
         if (isTv && (mode != playerCodecMode || struggled || wasRecovering)) player?.let { old ->
             player = null
             try { old.stop(); old.clearVideoSurface(); old.release() } catch (_: Exception) { }
