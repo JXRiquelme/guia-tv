@@ -542,7 +542,7 @@
     }
     if (act === "logout") {
       stopStream();
-      if (session) await sb.auth.signOut();
+      if (session) await sb.auth.signOut({ scope: "local" }); // only this browser, not the apps
       LS.del("noAccount");
       session = null; acc = null; row = {};
       showWelcome();

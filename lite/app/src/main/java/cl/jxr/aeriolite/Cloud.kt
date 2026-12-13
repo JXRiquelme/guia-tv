@@ -439,7 +439,9 @@ class Cloud(private val prefs: SharedPreferences, private val onRemoteApplied: (
                     putString("cloud_email", user.optString("email"))
                 }
             }
-            .apply()
+            // written right away: the server already replaced the old key, and if the app closed
+            // before saving the new one, the session was lost ("Invalid Refresh Token")
+            .commit()
     }
 
     /** A valid access token, refreshed when it is about to expire. */
@@ -448,7 +450,18 @@ class Cloud(private val prefs: SharedPreferences, private val onRemoteApplied: (
         if (System.currentTimeMillis() < prefs.getLong("cloud_expires", 0) - 60_000) {
             prefs.getString("cloud_access", null)?.let { return it }
         }
-        saveSession(JSONObject(post("/auth/v1/token?grant_type=refresh_token", JSONObject().put("refresh_token", refresh), null, auth = false)))
+        val r = try {
+            post("/auth/v1/token?grant_type=refresh_token", JSONObject().put("refresh_token", refresh), null, auth = false)
+        } catch (e: Exception) {
+            val m = e.message.orEmpty()
+            if (m.contains("Refresh Token", true) || m.contains("refresh_token_not_found") || m.contains("session_not_found")) {
+                // the session no longer exists on the server: sign out here (lists stay on this device)
+                signOut()
+                throw IllegalStateException("Tu sesión de Google venció. Vuelve a iniciarla en Configuración → Cuenta de Google.")
+            }
+            throw e
+        }
+        saveSession(JSONObject(r))
         return prefs.getString("cloud_access", null)!!
     }
 

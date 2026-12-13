@@ -353,13 +353,25 @@ final class Cloud: NSObject, ObservableObject, ASWebAuthenticationPresentationCo
         d.set(access, forKey: "cloud_access")
         d.set(refresh, forKey: "cloud_refresh")
         d.set(Date().timeIntervalSince1970 + expiresIn, forKey: "cloud_expires")
+        d.synchronize()
     }
 
     private func token() throws -> String {
         guard let refresh = d.string(forKey: "cloud_refresh") else { throw CloudError("Sin sesión") }
         if Date().timeIntervalSince1970 < d.double(forKey: "cloud_expires") - 60, let a = d.string(forKey: "cloud_access") { return a }
         let body = try JSONSerialization.data(withJSONObject: ["refresh_token": refresh])
-        let r = try json(request("/auth/v1/token?grant_type=refresh_token", method: "POST", auth: false, body: body)) as? [String: Any]
+        let r: [String: Any]?
+        do {
+            r = try json(request("/auth/v1/token?grant_type=refresh_token", method: "POST", auth: false, body: body)) as? [String: Any]
+        } catch {
+            let m = error.localizedDescription
+            if m.localizedCaseInsensitiveContains("refresh token") || m.contains("refresh_token_not_found") || m.contains("session_not_found") {
+                // the session no longer exists on the server: sign out here (lists stay on this Mac)
+                DispatchQueue.main.async { self.signOut() }
+                throw CloudError("Tu sesión de Google venció. Vuelve a iniciarla en Configuración.")
+            }
+            throw error
+        }
         guard let access = r?["access_token"] as? String, let newRefresh = r?["refresh_token"] as? String else { throw CloudError("Sesión vencida") }
         saveSession(access: access, refresh: newRefresh, expiresIn: (r?["expires_in"] as? NSNumber)?.doubleValue ?? 3600)
         return access
