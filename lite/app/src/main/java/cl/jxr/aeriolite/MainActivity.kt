@@ -2795,6 +2795,7 @@ class MainActivity : Activity() {
      * with Adult Swim's logo and guide. Done once per device; the result syncs to the others.
      */
     private fun fixedList(doc: FavDoc): FavDoc? {
+        fixedOrder(doc)?.let { return it }
         if (prefs.getBoolean("fix_adultswim_13531", false)) return null
         val tru = doc.channels.firstOrNull { it.key == "trutv" || it.name.equals("truTV", true) } ?: return null
         val adult = doc.channels.firstOrNull { it.key == "adultswim" || it.name.equals("Adult Swim", true) } ?: return null
@@ -2811,6 +2812,20 @@ class MainActivity : Activity() {
                 else -> it
             }
         })
+    }
+
+    /** Adult Swim's real signal (848762) goes first; the one that came from truTV becomes option 2. */
+    private fun fixedOrder(doc: FavDoc): FavDoc? {
+        if (prefs.getBoolean("fix_adultswim_order", false)) return null
+        val adult = doc.channels.firstOrNull { it.key == "adultswim" || it.name.equals("Adult Swim", true) } ?: return null
+        // wait until the move from truTV has happened (here or on another device)
+        if (adult.options.none { it.stream == "13531" }) return null
+        prefs.edit().putBoolean("fix_adultswim_order", true).apply()
+        val real = adult.options.firstOrNull { it.stream == "848762" } ?: return null
+        if (adult.options.first() == real) return null
+        val l = listOf(real) + adult.options.filter { it != real }
+        val relabeled = l.mapIndexed { i, o -> if (o.label.matches(Regex("Opción \\d+"))) o.copy(label = "Opción ${i + 1}") else o }
+        return doc.copy(channels = doc.channels.map { if (it == adult) adult.copy(options = relabeled) else it })
     }
 
     private fun applyFavorites(doc: FavDoc, startPlaying: Boolean) {
