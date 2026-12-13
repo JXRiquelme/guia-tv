@@ -2789,7 +2789,36 @@ class MainActivity : Activity() {
     }
 
     /** The player's channels from "Mis canales" (+ a channel opened from "Más canales", for now). */
+    /**
+     * One-time list corrections (the saved list is the person's own, so the default list's fixes
+     * don't reach it): truTV's option 1 is really Adult Swim, so it moves there as its option 1,
+     * with Adult Swim's logo and guide. Done once per device; the result syncs to the others.
+     */
+    private fun fixedList(doc: FavDoc): FavDoc? {
+        if (prefs.getBoolean("fix_adultswim_13531", false)) return null
+        val tru = doc.channels.firstOrNull { it.key == "trutv" || it.name.equals("truTV", true) } ?: return null
+        val adult = doc.channels.firstOrNull { it.key == "adultswim" || it.name.equals("Adult Swim", true) } ?: return null
+        prefs.edit().putBoolean("fix_adultswim_13531", true).apply()
+        val move = tru.options.firstOrNull { it.stream == "13531" } ?: return null
+        if (adult.options.any { it.stream == "13531" }) return null
+        fun relabel(l: List<FavOption>) = l.mapIndexed { i, o -> if (o.label.matches(Regex("Opción \\d+"))) o.copy(label = "Opción ${i + 1}") else o }
+        val newTru = tru.copy(options = relabel(tru.options.filter { it.stream != "13531" }))
+        val newAdult = adult.copy(options = relabel(listOf(move) + adult.options))
+        return doc.copy(channels = doc.channels.mapNotNull {
+            when (it) {
+                tru -> newTru.takeIf { t -> t.options.isNotEmpty() }
+                adult -> newAdult
+                else -> it
+            }
+        })
+    }
+
     private fun applyFavorites(doc: FavDoc, startPlaying: Boolean) {
+        fixedList(doc)?.let { fixed ->
+            val saved = Favorites.save(prefs, fixed)
+            cloud.markChanged()
+            return applyFavorites(saved, startPlaying)
+        }
         val acc = xtream() ?: return
         val guideChanged = favDoc?.let { old -> old.channels.map { it.key to it.epg } != doc.channels.map { it.key to it.epg } } ?: false
         favDoc = doc

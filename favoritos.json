@@ -672,10 +672,14 @@
    "options": [
     {
      "label": "Opción 1",
-     "stream": "848762"
+     "stream": "13531"
     },
     {
      "label": "Opción 2",
+     "stream": "848762"
+    },
+    {
+     "label": "Opción 3",
      "stream": "848971"
     }
    ],
@@ -694,14 +698,10 @@
    "options": [
     {
      "label": "Opción 1",
-     "stream": "13531"
-    },
-    {
-     "label": "Opción 2",
      "stream": "13530"
     },
     {
-     "label": "Opción 3",
+     "label": "Opción 2",
      "stream": "848775"
     }
    ],
