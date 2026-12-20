@@ -372,6 +372,11 @@ sub switchMode(mode as string)
     end if
     m.mode = mode
     writeReg("mode", m.mode)
+    ' what was watched on the phone or Mac shows up in "Continuar viendo"
+    if mode <> "live" and m.cloudKey <> "" and m.channelsNode <> invalid then
+        m.cloudQuiet = true
+        runTask("cloud", m.cloudKey, "onCloud")
+    end if
     showHome()
 end sub
 
@@ -783,6 +788,7 @@ sub onCloud(ev as object)
     end if
     r = t.result
     if r = invalid then return
+    mergeHistory(r.history)
     x = r.xtream
     if type(x) = "roAssociativeArray" and x.server <> invalid and x.server <> "" then
         if m.server = "" or m.user = "" or m.pass = "" then
@@ -1677,7 +1683,10 @@ sub closeVideo(save as boolean)
     m.holdTimer.control = "stop"
     m.seekTimer.control = "stop"
     m.seekTarget = -1
-    if save and m.playing <> invalid and m.video.position > 5 then saveHistory(m.video.position, m.video.duration)
+    if save and m.playing <> invalid and m.video.position > 5 then
+        saveHistory(m.video.position, m.video.duration)
+        sendHistory()
+    end if
     m.video.control = "stop"
     m.video.visible = false
     m.osd.visible = false
@@ -1825,7 +1834,8 @@ sub saveHistory(at as float, dur as float)
     it = m.playing
     if it = invalid or at < 5 then return
     key = histKey(it)
-    entry = { k: key, kind: it.kind, id: it.streamId, ext: it.ext, t: it.title, p: it.poster, s: it.seriesId, pos: Int(at), dur: Int(dur) }
+    now& = CreateObject("roDateTime").AsSeconds()
+    entry = { k: key, kind: it.kind, id: it.streamId, ext: it.ext, t: it.title, p: it.poster, s: it.seriesId, pos: Int(at), dur: Int(dur), u: now& * 1000 }
     if it.sn <> invalid then entry.sn = it.sn
     if it.en <> invalid then entry.en = it.en
     list = [entry]
@@ -1833,6 +1843,59 @@ sub saveHistory(at as float, dur as float)
         if h.k <> key and list.Count() < 25 then list.push(h)
     end for
     writeReg("history", FormatJson(list))
+    ' to the account (the phone and Mac continue from here), at most once a minute while playing
+    secs = CreateObject("roDateTime").AsSeconds()
+    if m.lastHistPush = invalid or secs - m.lastHistPush >= 60 then sendHistory()
+end sub
+
+sub sendHistory()
+    if m.cloudKey = "" then return
+    m.lastHistPush = CreateObject("roDateTime").AsSeconds()
+    t = CreateObject("roSGNode", "ApiTask")
+    t.kind = "pushhist"
+    t.param = m.cloudKey
+    t.extra = FormatJson(loadHistory())
+    m.tasks["pushhist"] = t
+    t.control = "RUN"
+end sub
+
+' what the phone or Mac watched: newest position per title wins
+sub mergeHistory(remote as object)
+    if type(remote) <> "roArray" or remote.Count() = 0 then return
+    byKey = {}
+    order = []
+    for each h in loadHistory()
+        if h.u = invalid then h.u = 0
+        byKey[h.k] = h
+        order.push(h.k)
+    end for
+    changed = false
+    for each r in remote
+        old = byKey[r.k]
+        if old = invalid then
+            byKey[r.k] = r
+            order.push(r.k)
+            changed = true
+        else if r.u > old.u and (r.pos <> old.pos or r.t <> old.t) then
+            if old.sn <> invalid and r.sn = invalid then r.sn = old.sn
+            if old.en <> invalid and r.en = invalid then r.en = old.en
+            if r.sn = invalid and old.t <> invalid then r.t = old.t
+            byKey[r.k] = r
+            changed = true
+        end if
+    end for
+    if not changed then return
+    list = []
+    for each k in order
+        list.push(byKey[k])
+    end for
+    ' newest first, like the Roku keeps it
+    list.SortBy("u", "r")
+    while list.Count() > 25
+        list.pop()
+    end while
+    writeReg("history", FormatJson(list))
+    refreshSpecialCategory()
 end sub
 
 sub removeHistory(key as string)

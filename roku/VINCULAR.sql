@@ -32,11 +32,40 @@ end $$;
 
 create or replace function public.roku_data(p_key text) returns jsonb
 language sql security definer set search_path = public as $$
-  select jsonb_build_object('favorites', d.favorites, 'xtream', d.xtream, 'guide', d.guide)
+  select jsonb_build_object('favorites', d.favorites, 'xtream', d.xtream, 'guide', d.guide, 'history', d.history)
   from roku_links l left join user_data d on d.user_id = l.user_id
   where l.key = p_key and l.user_id is not null
   limit 1
 $$;
+
+-- "Continuar viendo" desde el Roku: junta sus avances con los de la cuenta (gana el más reciente por título)
+create or replace function public.roku_save_history(p_key text, p_entries jsonb) returns boolean
+language plpgsql security definer set search_path = public as $$
+declare uid uuid; cur jsonb; merged jsonb;
+begin
+  select user_id into uid from roku_links where key = p_key and user_id is not null limit 1;
+  if uid is null then return false; end if;
+  select coalesce(history, '[]'::jsonb) into cur from user_data where user_id = uid;
+  if not found then return false; end if;
+  with todos as (
+    select e from jsonb_array_elements(cur) e
+    union all
+    select e from jsonb_array_elements(coalesce(p_entries, '[]'::jsonb)) e
+  ), con_clave as (
+    select e,
+           (case when coalesce(e->>'episode', 'false') = 'true' then 'e:' else 'm:' end) || coalesce(e->>'id', '') as k,
+           coalesce((e->>'updated')::numeric, 0) as u
+    from todos
+  ), mejor as (
+    select distinct on (k) e, u from con_clave order by k, u desc
+  )
+  select coalesce(jsonb_agg(e order by u desc), '[]'::jsonb) into merged
+  from (select e, u from mejor order by u desc limit 60) x;
+  update user_data set history = merged, updated_at = now() where user_id = uid;
+  return true;
+end $$;
+revoke all on function public.roku_save_history(text, jsonb) from public;
+grant execute on function public.roku_save_history(text, jsonb) to anon, authenticated;
 
 revoke all on function public.roku_request(text, text) from public;
 revoke all on function public.roku_confirm(text) from public;

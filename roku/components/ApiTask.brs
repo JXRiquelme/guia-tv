@@ -30,6 +30,9 @@ sub fetchData()
     else if kind = "linkcheck" then
         linkCheck()
         return
+    else if kind = "pushhist" then
+        pushHistory()
+        return
     end if
     url = base
     if kind = "vodcats" then url = base + "&action=get_vod_categories"
@@ -601,6 +604,7 @@ sub loadCloud()
     xt = invalid
     guide = invalid
     fav = invalid
+    hist = []
     if key <> "" then
         r = rpc("roku_data", { p_key: key })
         if r = invalid then
@@ -617,6 +621,12 @@ sub loadCloud()
             if type(d.xtream) = "roAssociativeArray" then xt = d.xtream
             if type(d.guide) = "roAssociativeArray" then guide = d.guide
             if type(d.favorites) = "roAssociativeArray" then fav = d.favorites
+            if type(d.history) = "roArray" then
+                for each w in d.history
+                    h = fromCloudWatch(w)
+                    if h <> invalid then hist.push(h)
+                end for
+            end if
         end if
     end if
     server = m.top.server
@@ -674,8 +684,86 @@ sub loadCloud()
     end if
     x = {}
     if xt <> invalid then x = { server: server, user: user, pass: pass }
-    out.addFields({ channels: root, linked: linked, xtream: x, guide: g, guideMade: made, template: template, sig: sig })
+    out.addFields({ channels: root, linked: linked, xtream: x, guide: g, guideMade: made, template: template, sig: sig, history: hist })
     m.top.result = out
+end sub
+
+'
+' "Continuar viendo" shared with the phone and Mac. Their entries: {episode, id, ext, title (series),
+' subtitle ("T1 · E3  Name"), poster, seriesId, position ms, duration ms, updated epoch ms}. The Roku's:
+' {k, kind, id, ext, t ("Series · Temporada 1 · 3. Name"), p, s, pos s, dur s, sn, en, u epoch ms}.
+function fromCloudWatch(w as dynamic) as dynamic
+    if type(w) <> "roAssociativeArray" then return invalid
+    id = toStr(w.id)
+    if id = "" then return invalid
+    ep = (w.episode = true)
+    h = { id: id, ext: toStr(w.ext), p: toStr(w.poster), s: toStr(w.seriesId) }
+    if h.ext = "" then h.ext = "mp4"
+    h.pos = Int(toNum(w.position) / 1000)
+    h.dur = Int(toNum(w.duration) / 1000)
+    h.u = toNum(w.updated)
+    title = toStr(w.title)
+    if ep then
+        h.kind = "episode"
+        h.k = "e" + id
+        h.t = title
+        rx = CreateObject("roRegex", "^T(\d+) · E(\d+)\s*(.*)$", "")
+        mt = rx.Match(toStr(w.subtitle))
+        if mt.Count() > 3 then
+            h.sn = Int(Val(mt[1]))
+            h.en = Int(Val(mt[2]))
+            h.t = title + " · Temporada " + mt[1] + " · " + mt[2] + ". " + mt[3]
+        end if
+    else
+        h.kind = "movie"
+        h.k = "m" + id
+        h.t = title
+    end if
+    return h
+end function
+
+function toCloudWatch(h as object) as dynamic
+    if h.u = invalid then return invalid
+    ep = (h.kind = "episode")
+    title = toStr(h.t)
+    subtitle = ""
+    if ep then
+        i = Instr(1, title, " · Temporada ")
+        name = ""
+        if i > 0 then
+            rest = Mid(title, i + 3)
+            title = Left(title, i - 1)
+            j = Instr(1, rest, ". ")
+            if j > 0 then name = Mid(rest, j + 2)
+        end if
+        if h.sn <> invalid and h.en <> invalid then subtitle = "T" + h.sn.ToStr() + " · E" + h.en.ToStr() + "  " + name
+    end if
+    pos& = h.pos
+    dur& = h.dur
+    return { episode: ep, id: toStr(h.id), ext: toStr(h.ext), title: title, subtitle: subtitle, poster: toStr(h.p), seriesId: toStr(h.s), position: pos& * 1000, duration: dur& * 1000, updated: h.u }
+end function
+
+function toNum(v as dynamic) as dynamic
+    t = type(v)
+    if t = "roInt" or t = "Integer" or t = "roLongInteger" or t = "LongInteger" or t = "roFloat" or t = "Float" or t = "roDouble" or t = "Double" then return v
+    if t = "roString" or t = "String" then return Val(v)
+    return 0
+end function
+
+' param = key, extra = the Roku's history (JSON): sent to the account
+sub pushHistory()
+    list = ParseJson(m.top.extra)
+    out = []
+    if type(list) = "roArray" then
+        for each h in list
+            w = toCloudWatch(h)
+            if w <> invalid then out.push(w)
+        end for
+    end if
+    r = rpc("roku_save_history", { p_key: m.top.param, p_entries: out })
+    res = CreateObject("roSGNode", "ContentNode")
+    res.addFields({ ok: (r <> invalid and r.failed = invalid) })
+    m.top.result = res
 end sub
 
 ' Universal+ channels: the same square tiles as the other apps
