@@ -88,6 +88,14 @@ sub init()
     m.stallSince = 0
     m.liveRetry = 0
     m.reconnectTimer = invalid
+    ' movies and series: presses add up to one jump, made once the arrows rest
+    m.seekTarget = -1
+    m.holdDir = 0
+    m.holdTicks = 0
+    m.seekTimer = m.top.findNode("seekTimer")
+    m.seekTimer.observeField("fire", "onSeekTimer")
+    m.holdTimer = m.top.findNode("holdTimer")
+    m.holdTimer.observeField("fire", "onHoldTimer")
     m.pickedAt = -10000
     m.sideOpen = false
     m.liveUrl = ""
@@ -1539,16 +1547,64 @@ sub onVideoPosition()
     end if
 end sub
 
+' Each press moves a pending target (shown on the bar); the video jumps once, 0.8 s after the
+' last press, so several presses don't make it load again and again.
 sub seekBy(delta as integer)
     if m.video.duration <= 0 then return
-    target = m.video.position + delta
+    target = m.seekTarget
+    if target < 0 then target = m.video.position
+    target = target + delta
     if target < 0 then target = 0
     if target > m.video.duration - 5 then target = m.video.duration - 5
-    m.video.seek = target
+    m.seekTarget = target
+    diff = Int(target - m.video.position)
     sign = "+"
-    if delta < 0 then sign = "-"
-    showToast(sign + Abs(delta).ToStr() + " s  ·  " + clock(target))
+    if diff < 0 then sign = "-"
+    showToast(clock(target) + "   (" + sign + clock(Abs(diff)) + ")")
+    m.seekTimer.control = "stop"
+    m.seekTimer.control = "start"
     showOsd()
+end sub
+
+sub onSeekTimer()
+    if m.holdDir <> 0 then
+        ' still holding: wait for the release
+        m.seekTimer.control = "start"
+        return
+    end if
+    if m.seekTarget >= 0 and not m.liveMode then m.video.seek = m.seekTarget
+    m.seekTarget = -1
+end sub
+
+' Holding an arrow: after half a second it keeps going, faster the longer it's held
+' (10 s, then 30 s, 1 min and 2 min per step).
+sub startHold(dir as integer)
+    m.holdDir = dir
+    m.holdTicks = 0
+    m.holdTimer.control = "stop"
+    m.holdTimer.control = "start"
+end sub
+
+sub stopHold()
+    if m.holdDir = 0 then return
+    m.holdDir = 0
+    m.holdTimer.control = "stop"
+    m.seekTimer.control = "stop"
+    m.seekTimer.control = "start"
+end sub
+
+sub onHoldTimer()
+    if m.holdDir = 0 or m.liveMode or not m.video.visible then
+        m.holdTimer.control = "stop"
+        return
+    end if
+    m.holdTicks = m.holdTicks + 1
+    if m.holdTicks < 2 then return
+    stepSize = 10
+    if m.holdTicks > 10 then stepSize = 30
+    if m.holdTicks > 20 then stepSize = 60
+    if m.holdTicks > 32 then stepSize = 120
+    seekBy(m.holdDir * stepSize)
 end sub
 
 sub togglePause()
@@ -1605,6 +1661,7 @@ sub updateOsd()
     if st = "paused" then stateText = "En pausa"
     m.osdState.text = stateText
     at = m.video.position
+    if m.seekTarget >= 0 then at = m.seekTarget
     m.osdTime.text = clock(at)
     if dur > 0 then
         m.osdLeft.text = "-" + clock(dur - at) + "  ·  " + clock(dur)
@@ -1616,6 +1673,10 @@ sub updateOsd()
 end sub
 
 sub closeVideo(save as boolean)
+    m.holdDir = 0
+    m.holdTimer.control = "stop"
+    m.seekTimer.control = "stop"
+    m.seekTarget = -1
     if save and m.playing <> invalid and m.video.position > 5 then saveHistory(m.video.position, m.video.duration)
     m.video.control = "stop"
     m.video.visible = false
@@ -2030,7 +2091,10 @@ end sub
 ' ------------------------------------------------------------------ keys
 
 function onKeyEvent(key as string, press as boolean) as boolean
-    if not press then return false
+    if not press then
+        if (key = "left" or key = "right" or key = "rewind" or key = "fastforward") and m.holdDir <> 0 then stopHold()
+        return false
+    end if
     if m.sideOpen then
         if key = "back" or key = "right" or key = "left" then closeSide()
         return true
@@ -2054,18 +2118,26 @@ function onKeyEvent(key as string, press as boolean) as boolean
         return true
     end if
     if m.video.visible and not m.liveMode then
+        ' the remote repeats a held arrow: the hold already handles it
+        if m.holdDir <> 0 and (key = "left" or key = "right" or key = "rewind" or key = "fastforward") then return true
         if key = "back" then
             closeVideo(true)
         else if key = "OK" or key = "play" then
             togglePause()
-        else if key = "left" or key = "replay" then
+        else if key = "replay" then
             seekBy(-10)
+        else if key = "left" then
+            seekBy(-10)
+            startHold(-1)
         else if key = "right" then
             seekBy(10)
+            startHold(1)
         else if key = "rewind" then
             seekBy(-60)
+            startHold(-3)
         else if key = "fastforward" then
             seekBy(60)
+            startHold(3)
         else if key = "options" or key = "down" or key = "up" then
             showPlayerOptions()
         else

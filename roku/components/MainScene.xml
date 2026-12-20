@@ -85,5 +85,7 @@
     <Timer id="cloudTimer" duration="600" repeat="true" />
     <Timer id="linkTimer" duration="4" repeat="true" />
     <Timer id="reconnectTimer" duration="1" repeat="false" />
+    <Timer id="seekTimer" duration="0.8" repeat="false" />
+    <Timer id="holdTimer" duration="0.25" repeat="true" />
   </children>
 </component>
